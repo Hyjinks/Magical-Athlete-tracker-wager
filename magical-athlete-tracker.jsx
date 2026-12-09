@@ -34,9 +34,23 @@ const PALETTE = [
   "#9B6B4A", // poster brown
 ];
 
+// Racer sets. Each box adds its own racers; Settings → "Racer sets" picks the
+// ones this table owns, and only those are offered in name search and the
+// draft's "Browse all racers" list. Any name can still be typed in as a
+// custom racer, so an unlisted card never blocks a game.
+export const RACER_SETS = [
+  { id: "base", name: "Base game", hint: "The 36 racers in the original box." },
+  {
+    id: "second-wind",
+    name: "Second Wind",
+    hint: "Expansion with 36 more racers. Their names go in once the cards are checked — until then, type them in as custom racers.",
+  },
+];
+export const DEFAULT_OWNED_SETS = ["base"];
+
 // The 36 official racers from the Magical Athlete rulebook, for quick selection.
 // Ability text isn't included here — check your racer card for the exact power.
-const RACER_NAMES = [
+const BASE_RACER_NAMES = [
   "Alchemist", "Baba Yaga", "Banana", "Blimp", "Centaur", "Cheerleader",
   "Coach", "Copycat", "Dicemonger", "Duelist", "Egg", "Flip Flop",
   "Genius", "Gunk", "Hare", "Heckler", "Huge Baby", "Hypnotist",
@@ -44,6 +58,36 @@ const RACER_NAMES = [
   "Mastermind", "M.O.U.T.H.", "Party Animal", "Rocket Scientist", "Romantic",
   "Scoocher", "Sisyphus", "Skipper", "Stickler", "Suckerfish", "Third Wheel", "Twin",
 ];
+
+// Second Wind racers: deliberately empty until the real cards are in hand.
+// Add names exactly as printed on the cards; don't guess from previews.
+const SECOND_WIND_RACER_NAMES = [];
+
+// Every known racer, tagged with the set it comes in.
+export const RACERS = [
+  ...BASE_RACER_NAMES.map((name) => ({ name, set: "base" })),
+  ...SECOND_WIND_RACER_NAMES.map((name) => ({ name, set: "second-wind" })),
+];
+
+// Tidy a saved owned-sets list: known set ids only, never empty.
+export function normalizeOwnedSets(owned) {
+  const known = new Set(RACER_SETS.map((s) => s.id));
+  const list = Array.isArray(owned) ? owned.filter((id) => known.has(id)) : [];
+  return list.length ? [...new Set(list)] : [...DEFAULT_OWNED_SETS];
+}
+
+// The racers a table can pick from, given the sets it owns. Order follows
+// RACER_SETS, then the list order within each set.
+export function racerPool(owned, racers = RACERS) {
+  const sets = normalizeOwnedSets(owned);
+  const order = RACER_SETS.map((s) => s.id).filter((id) => sets.includes(id));
+  return order.flatMap((id) => racers.filter((r) => r.set === id));
+}
+
+// What the racer pickers read: the owned set ids and their racers.
+const rosterFor = (owned) => ({ owned: normalizeOwnedSets(owned), pool: racerPool(owned) });
+const RosterContext = React.createContext(rosterFor(DEFAULT_OWNED_SETS));
+const useRoster = () => React.useContext(RosterContext);
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -849,7 +893,9 @@ export default function App() {
 
   // House rules: table-level toggles for groups that don't play every part
   // of the official ruleset. Persisted like the theme, one device's choice.
-  const [houseRules, setHouseRules] = useState({ bettingEnabled: true, bronzeEnabled: true });
+  const [houseRules, setHouseRules] = useState({ bettingEnabled: true, bronzeEnabled: true, ownedSets: DEFAULT_OWNED_SETS });
+  const ownedSetsKey = normalizeOwnedSets(houseRules.ownedSets).join(",");
+  const racerRoster = React.useMemo(() => rosterFor(ownedSetsKey.split(",")), [ownedSetsKey]);
   const [showSettings, setShowSettings] = useState(false);
 
   useEffect(() => {
@@ -1957,6 +2003,7 @@ export default function App() {
   const hasTabBar = mode === "host" && !showChampion;
 
   return (
+    <RosterContext.Provider value={racerRoster}>
     <div
       className="min-h-screen"
       style={{ ...themeVars(theme), background: "var(--bg)", fontFamily: "'Nunito', sans-serif" }}
@@ -2282,6 +2329,7 @@ export default function App() {
         {showSettings && (
           <SettingsPanel
             houseRules={houseRules}
+            ownedSets={racerRoster.owned}
             updateHouseRule={updateHouseRule}
             themeId={themeId}
             changeTheme={changeTheme}
@@ -2502,6 +2550,7 @@ export default function App() {
         )}
       </div>
     </div>
+    </RosterContext.Provider>
   );
 }
 
@@ -2815,7 +2864,12 @@ function SettingsToggle({ label, hint, checked, onChange }) {
   );
 }
 
-function SettingsPanel({ houseRules, updateHouseRule, themeId, changeTheme, onClose }) {
+function SettingsPanel({ houseRules, ownedSets = DEFAULT_OWNED_SETS, updateHouseRule, themeId, changeTheme, onClose }) {
+  const toggleSet = (id, on) => {
+    const next = on ? [...ownedSets, id] : ownedSets.filter((x) => x !== id);
+    if (!next.length) return; // keep at least one set
+    updateHouseRule("ownedSets", RACER_SETS.map((s) => s.id).filter((x) => next.includes(x)));
+  };
   return (
     <Card>
       <div className="flex items-center justify-between mb-2">
@@ -2853,6 +2907,25 @@ function SettingsPanel({ houseRules, updateHouseRule, themeId, changeTheme, onCl
         checked={houseRules.bronzeEnabled}
         onChange={(v) => updateHouseRule("bronzeEnabled", v)}
       />
+      <p className="text-sm font-medium mb-1" style={{ color: "var(--ink)" }}>
+        Racer sets
+      </p>
+      <p className="text-xs mb-3" style={{ color: "var(--muted)" }}>
+        Which boxes you own. Racer search and the draft only offer racers from these.
+      </p>
+      {RACER_SETS.map((set) => {
+        const on = ownedSets.includes(set.id);
+        const last = on && ownedSets.length === 1;
+        return (
+          <SettingsToggle
+            key={set.id}
+            label={set.name}
+            hint={last ? `${set.hint} At least one set stays on.` : set.hint}
+            checked={on}
+            onChange={(v) => toggleSet(set.id, v)}
+          />
+        );
+      })}
       <p className="text-xs" style={{ color: "var(--muted)" }}>
         Want a shorter game? The race count is set per-draft — look for it when you run a draft.
       </p>
@@ -4723,10 +4796,11 @@ function editDistance(a, b) {
 }
 
 // exclude: Set of normalized names to leave out of the suggestions.
-function suggestRacers(query, exclude = NO_EXCLUDE, limit = 4) {
+// names: the racers to search (the owned sets' racers).
+export function suggestRacers(query, exclude = NO_EXCLUDE, limit = 4, names = BASE_RACER_NAMES) {
   const q = normName(query);
   if (!q) return { matches: [], didYouMean: null, exact: null };
-  const pool = RACER_NAMES.filter((n) => !exclude.has(normName(n)));
+  const pool = names.filter((n) => !exclude.has(normName(n)));
   const exact = pool.find((n) => normName(n) === q) || null;
   const starts = pool.filter((n) => normName(n).startsWith(q));
   const has = pool.filter((n) => !starts.includes(n) && normName(n).includes(q));
@@ -4759,8 +4833,10 @@ function RacerNameField({
   enterKeyHint = "next",
 }) {
   const [focused, setFocused] = useState(false);
+  const rosterPool = useRoster().pool;
+  const poolNames = rosterPool.map((r) => r.name);
   const q = (value || "").trim();
-  const { matches, didYouMean, exact } = suggestRacers(q, exclude || NO_EXCLUDE);
+  const { matches, didYouMean, exact } = suggestRacers(q, exclude || NO_EXCLUDE, 4, poolNames);
   const showChips = focused && !!q && !exact && !disabled;
   const pick = (name) => {
     onChange(name);
@@ -4783,7 +4859,7 @@ function RacerNameField({
         onBlur={() => {
           setFocused(false);
           // Tidy typed names: "banana" -> "Banana", "mouth" -> "M.O.U.T.H."
-          const hit = RACER_NAMES.find((n) => normName(n) === normName(value));
+          const hit = poolNames.find((n) => normName(n) === normName(value));
           if (hit && hit !== value) onChange(hit);
         }}
         onKeyDown={(e) => {
@@ -4849,11 +4925,26 @@ function RacerNameField({
 // free card slot, tap again to take it off the line.
 function RacerBrowseSheet({ open, onClose, values, count, onToggle, blocked, tagFor }) {
   const [search, setSearch] = useState("");
+  const [setFilter, setSetFilter] = useState("all");
+  const { owned, pool } = useRoster();
   if (!open) return null;
   const q = normName(search);
   const chosen = new Set(values.map((v) => normName(v)).filter(Boolean));
   const filled = chosen.size;
-  const list = RACER_NAMES.filter((n) => !q || normName(n).includes(q));
+  // With more than one set's racers on offer, show set chips and group the list.
+  const listedSets = RACER_SETS.filter((s) => pool.some((r) => r.set === s.id));
+  const grouped = listedSets.length > 1;
+  const filterSet = grouped && listedSets.some((s) => s.id === setFilter) ? setFilter : "all";
+  const groups = listedSets
+    .filter((s) => filterSet === "all" || s.id === filterSet)
+    .map((s) => ({
+      set: s,
+      names: pool.filter((r) => r.set === s.id && (!q || normName(r.name).includes(q))).map((r) => r.name),
+    }))
+    .filter((g) => g.names.length);
+  const anyListed = groups.length > 0;
+  const unlistedOwned = RACER_SETS.filter((s) => owned.includes(s.id) && !pool.some((r) => r.set === s.id));
+  const filterChips = [{ id: "all", name: "All" }, ...listedSets];
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center"
@@ -4893,39 +4984,87 @@ function RacerBrowseSheet({ open, onClose, values, count, onToggle, blocked, tag
           className="w-full px-3 py-2 rounded-lg border mb-2"
           style={{ borderColor: "var(--ink)", background: "var(--paper)" }}
         />
-        <div className="overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5 flex-1" style={{ minHeight: 0 }}>
-          {list.map((n) => {
-            const on = chosen.has(normName(n));
-            const isBlocked = blocked.has(normName(n));
-            const full = !on && filled >= count;
-            const tag = tagFor ? tagFor(n) : null;
-            return (
-              <button
-                key={n}
-                type="button"
-                disabled={isBlocked || full}
-                onClick={() => onToggle(n)}
-                aria-pressed={on}
-                className="px-2 rounded-lg text-sm font-bold text-left disabled:opacity-35"
-                style={{
-                  minHeight: 48,
-                  background: on ? "var(--green)" : "var(--paper)",
-                  color: on ? "var(--paper2)" : "var(--ink)",
-                  border: "2px solid var(--ink)",
-                }}
-              >
-                <span className="block leading-tight">{on ? "✓ " : ""}{n}</span>
-                {isBlocked ? (
-                  <span className="block font-mono text-[10px] font-medium">drafted already</span>
-                ) : tag ? (
-                  <span className="block font-mono text-[10px] font-medium opacity-75">{tag}</span>
-                ) : null}
-              </button>
-            );
-          })}
-          {!list.length && (
+        {grouped && (
+          <div className="flex flex-wrap items-center gap-x-1 mb-1" role="group" aria-label="Show racers from">
+            {filterChips.map((c) => {
+              const on = filterSet === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSetFilter(c.id)}
+                  aria-pressed={on}
+                  className="flex items-center"
+                  style={{ background: "transparent", border: "none", padding: 0 }}
+                >
+                  <span
+                    className="px-3 rounded-full text-sm font-bold flex items-center"
+                    style={{
+                      height: 32,
+                      background: on ? "var(--ink)" : "var(--paper)",
+                      color: on ? "var(--paper2)" : "var(--ink)",
+                      border: "2px solid var(--ink)",
+                    }}
+                  >
+                    {c.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5 flex-1 content-start" style={{ minHeight: 0 }}>
+          {groups.map((g) => (
+            <React.Fragment key={g.set.id}>
+              {grouped && (
+                <p
+                  className="col-span-full font-mono text-xs font-semibold uppercase tracking-wide pt-1"
+                  style={{ color: "var(--muted)" }}
+                >
+                  {g.set.name} · {g.names.length}
+                </p>
+              )}
+              {g.names.map((n) => {
+                const on = chosen.has(normName(n));
+                const isBlocked = blocked.has(normName(n));
+                const full = !on && filled >= count;
+                const tag = tagFor ? tagFor(n) : null;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    disabled={isBlocked || full}
+                    onClick={() => onToggle(n)}
+                    aria-pressed={on}
+                    className="px-2 rounded-lg text-sm font-bold text-left disabled:opacity-35"
+                    style={{
+                      minHeight: 48,
+                      background: on ? "var(--green)" : "var(--paper)",
+                      color: on ? "var(--paper2)" : "var(--ink)",
+                      border: "2px solid var(--ink)",
+                    }}
+                  >
+                    <span className="block leading-tight">{on ? "✓ " : ""}{n}</span>
+                    {isBlocked ? (
+                      <span className="block font-mono text-[10px] font-medium">drafted already</span>
+                    ) : tag ? (
+                      <span className="block font-mono text-[10px] font-medium opacity-75">{tag}</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </React.Fragment>
+          ))}
+          {!anyListed && (
             <p className="col-span-full text-xs py-3 text-center" style={{ color: "var(--muted)" }}>
-              No racer matches “{search}”. Close this and type it in to add a custom racer.
+              {q
+                ? `No racer matches “${search}”. Close this and type it in to add a custom racer.`
+                : "No racers listed for these sets yet. Close this and type names in as custom racers."}
+            </p>
+          )}
+          {unlistedOwned.length > 0 && (
+            <p className="col-span-full text-xs py-2 text-center" style={{ color: "var(--muted)" }}>
+              {unlistedOwned.map((s) => s.name).join(" and ")} racers aren’t listed yet. Close this and type them in as custom racers.
             </p>
           )}
         </div>
