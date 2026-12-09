@@ -28,6 +28,7 @@ const app = await import(pathToFileURL(file).href);
 rmSync(dir, { recursive: true, force: true });
 
 const { betPayout, placeOddsFor, nameKey, spectatorBetProblem, betValue, MAX_BET, planRestore, BACKUP_FORMAT } = app;
+const { RACERS, RACER_SETS, normalizeOwnedSets, racerPool, suggestRacers } = app;
 
 test("place odds sit between 1x and the win odds", () => {
   assert.equal(placeOddsFor(0), 0);
@@ -129,4 +130,29 @@ test("restoring a backup merges races in, newest first, without losing any", () 
   for (const notBackup of [null, {}, { format: "something-else", version: 1, races: [] }, { format: BACKUP_FORMAT, version: 2, races: [] }]) {
     assert.throws(() => planRestore(notBackup, []), /not-a-backup/);
   }
+});
+
+test("every racer belongs to a known set; the base game has 36", () => {
+  const ids = new Set(RACER_SETS.map((s) => s.id));
+  for (const r of RACERS) assert.ok(ids.has(r.set), `${r.name} is in ${r.set}`);
+  assert.equal(RACERS.filter((r) => r.set === "base").length, 36);
+  assert.equal(new Set(RACERS.map((r) => r.name)).size, RACERS.length, "no duplicate names");
+});
+
+test("owned sets: unknown ids dropped, never empty, base by default", () => {
+  assert.deepEqual(normalizeOwnedSets(undefined), ["base"]);
+  assert.deepEqual(normalizeOwnedSets([]), ["base"]);
+  assert.deepEqual(normalizeOwnedSets(["nope"]), ["base"]);
+  assert.deepEqual(normalizeOwnedSets(["second-wind", "second-wind"]), ["second-wind"]);
+});
+
+test("the racer pool only offers owned sets' racers", () => {
+  // A made-up expansion racer, only to test the structure.
+  const racers = [{ name: "Alchemist", set: "base" }, { name: "Test Placeholder", set: "second-wind" }];
+  assert.deepEqual(racerPool(["base"], racers).map((r) => r.name), ["Alchemist"]);
+  assert.deepEqual(racerPool(["second-wind"], racers).map((r) => r.name), ["Test Placeholder"]);
+  assert.deepEqual(racerPool(["second-wind", "base"], racers).map((r) => r.name), ["Alchemist", "Test Placeholder"]);
+  const names = racerPool(["base"], racers).map((r) => r.name);
+  assert.deepEqual(suggestRacers("test", undefined, 4, names).matches, []);
+  assert.deepEqual(suggestRacers("alc", undefined, 4, names).matches, ["Alchemist"]);
 });
