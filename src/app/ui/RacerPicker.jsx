@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { RACER_NAMES } from "../lib/racers.js";
+import { BASE_RACER_NAMES, RACER_SETS, useRoster } from "../lib/racers.js";
 
 // ---------------------------------------------------------------------------
 // Racer name entry: fast, thumb-friendly search over the official 36.
@@ -25,10 +25,11 @@ function editDistance(a, b) {
 }
 
 // exclude: Set of normalized names to leave out of the suggestions.
-function suggestRacers(query, exclude = NO_EXCLUDE, limit = 4) {
+// names: the racers to search (the owned sets' racers).
+export function suggestRacers(query, exclude = NO_EXCLUDE, limit = 4, names = BASE_RACER_NAMES) {
   const q = normName(query);
   if (!q) return { matches: [], didYouMean: null, exact: null };
-  const pool = RACER_NAMES.filter((n) => !exclude.has(normName(n)));
+  const pool = names.filter((n) => !exclude.has(normName(n)));
   const exact = pool.find((n) => normName(n) === q) || null;
   const starts = pool.filter((n) => normName(n).startsWith(q));
   const has = pool.filter((n) => !starts.includes(n) && normName(n).includes(q));
@@ -61,8 +62,10 @@ export function RacerNameField({
   enterKeyHint = "next",
 }) {
   const [focused, setFocused] = useState(false);
+  const rosterPool = useRoster().pool;
+  const poolNames = rosterPool.map((r) => r.name);
   const q = (value || "").trim();
-  const { matches, didYouMean, exact } = suggestRacers(q, exclude || NO_EXCLUDE);
+  const { matches, didYouMean, exact } = suggestRacers(q, exclude || NO_EXCLUDE, 4, poolNames);
   const showChips = focused && !!q && !exact && !disabled;
   const pick = (name) => {
     onChange(name);
@@ -85,7 +88,7 @@ export function RacerNameField({
         onBlur={() => {
           setFocused(false);
           // Tidy typed names: "banana" -> "Banana", "mouth" -> "M.O.U.T.H."
-          const hit = RACER_NAMES.find((n) => normName(n) === normName(value));
+          const hit = poolNames.find((n) => normName(n) === normName(value));
           if (hit && hit !== value) onChange(hit);
         }}
         onKeyDown={(e) => {
@@ -151,11 +154,26 @@ export function RacerNameField({
 // free card slot, tap again to take it off the line.
 export function RacerBrowseSheet({ open, onClose, values, count, onToggle, blocked, tagFor }) {
   const [search, setSearch] = useState("");
+  const [setFilter, setSetFilter] = useState("all");
+  const { owned, pool } = useRoster();
   if (!open) return null;
   const q = normName(search);
   const chosen = new Set(values.map((v) => normName(v)).filter(Boolean));
   const filled = chosen.size;
-  const list = RACER_NAMES.filter((n) => !q || normName(n).includes(q));
+  // With more than one set's racers on offer, show set chips and group the list.
+  const listedSets = RACER_SETS.filter((s) => pool.some((r) => r.set === s.id));
+  const grouped = listedSets.length > 1;
+  const filterSet = grouped && listedSets.some((s) => s.id === setFilter) ? setFilter : "all";
+  const groups = listedSets
+    .filter((s) => filterSet === "all" || s.id === filterSet)
+    .map((s) => ({
+      set: s,
+      names: pool.filter((r) => r.set === s.id && (!q || normName(r.name).includes(q))).map((r) => r.name),
+    }))
+    .filter((g) => g.names.length);
+  const anyListed = groups.length > 0;
+  const unlistedOwned = RACER_SETS.filter((s) => owned.includes(s.id) && !pool.some((r) => r.set === s.id));
+  const filterChips = [{ id: "all", name: "All" }, ...listedSets];
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center"
@@ -195,39 +213,87 @@ export function RacerBrowseSheet({ open, onClose, values, count, onToggle, block
           className="w-full px-3 py-2 rounded-lg border mb-2"
           style={{ borderColor: "var(--ink)", background: "var(--paper)" }}
         />
-        <div className="overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5 flex-1" style={{ minHeight: 0 }}>
-          {list.map((n) => {
-            const on = chosen.has(normName(n));
-            const isBlocked = blocked.has(normName(n));
-            const full = !on && filled >= count;
-            const tag = tagFor ? tagFor(n) : null;
-            return (
-              <button
-                key={n}
-                type="button"
-                disabled={isBlocked || full}
-                onClick={() => onToggle(n)}
-                aria-pressed={on}
-                className="px-2 rounded-lg text-sm font-bold text-left disabled:opacity-35"
-                style={{
-                  minHeight: 48,
-                  background: on ? "var(--green)" : "var(--paper)",
-                  color: on ? "var(--paper2)" : "var(--ink)",
-                  border: "2px solid var(--ink)",
-                }}
-              >
-                <span className="block leading-tight">{on ? "✓ " : ""}{n}</span>
-                {isBlocked ? (
-                  <span className="block font-mono text-[10px] font-medium">drafted already</span>
-                ) : tag ? (
-                  <span className="block font-mono text-[10px] font-medium opacity-75">{tag}</span>
-                ) : null}
-              </button>
-            );
-          })}
-          {!list.length && (
+        {grouped && (
+          <div className="flex flex-wrap items-center gap-x-1 mb-1" role="group" aria-label="Show racers from">
+            {filterChips.map((c) => {
+              const on = filterSet === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSetFilter(c.id)}
+                  aria-pressed={on}
+                  className="flex items-center"
+                  style={{ background: "transparent", border: "none", padding: 0 }}
+                >
+                  <span
+                    className="px-3 rounded-full text-sm font-bold flex items-center"
+                    style={{
+                      height: 32,
+                      background: on ? "var(--ink)" : "var(--paper)",
+                      color: on ? "var(--paper2)" : "var(--ink)",
+                      border: "2px solid var(--ink)",
+                    }}
+                  >
+                    {c.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <div className="overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5 flex-1 content-start" style={{ minHeight: 0 }}>
+          {groups.map((g) => (
+            <React.Fragment key={g.set.id}>
+              {grouped && (
+                <p
+                  className="col-span-full font-mono text-xs font-semibold uppercase tracking-wide pt-1"
+                  style={{ color: "var(--muted)" }}
+                >
+                  {g.set.name} · {g.names.length}
+                </p>
+              )}
+              {g.names.map((n) => {
+                const on = chosen.has(normName(n));
+                const isBlocked = blocked.has(normName(n));
+                const full = !on && filled >= count;
+                const tag = tagFor ? tagFor(n) : null;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    disabled={isBlocked || full}
+                    onClick={() => onToggle(n)}
+                    aria-pressed={on}
+                    className="px-2 rounded-lg text-sm font-bold text-left disabled:opacity-35"
+                    style={{
+                      minHeight: 48,
+                      background: on ? "var(--green)" : "var(--paper)",
+                      color: on ? "var(--paper2)" : "var(--ink)",
+                      border: "2px solid var(--ink)",
+                    }}
+                  >
+                    <span className="block leading-tight">{on ? "✓ " : ""}{n}</span>
+                    {isBlocked ? (
+                      <span className="block font-mono text-[10px] font-medium">drafted already</span>
+                    ) : tag ? (
+                      <span className="block font-mono text-[10px] font-medium opacity-75">{tag}</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </React.Fragment>
+          ))}
+          {!anyListed && (
             <p className="col-span-full text-xs py-3 text-center" style={{ color: "var(--muted)" }}>
-              No racer matches “{search}”. Close this and type it in to add a custom racer.
+              {q
+                ? `No racer matches “${search}”. Close this and type it in to add a custom racer.`
+                : "No racers listed for these sets yet. Close this and type names in as custom racers."}
+            </p>
+          )}
+          {unlistedOwned.length > 0 && (
+            <p className="col-span-full text-xs py-2 text-center" style={{ color: "var(--muted)" }}>
+              {unlistedOwned.map((s) => s.name).join(" and ")} racers aren’t listed yet. Close this and type them in as custom racers.
             </p>
           )}
         </div>

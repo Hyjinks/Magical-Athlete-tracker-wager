@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { prefersReducedMotion, readJoinParam, useWakeLock } from "./src/app/lib/device.js";
 import { betPayout } from "./src/app/lib/game.js";
-import { PALETTE, uid } from "./src/app/lib/racers.js";
+import { DEFAULT_OWNED_SETS, PALETTE, RosterContext, normalizeOwnedSets, rosterFor, uid } from "./src/app/lib/racers.js";
 import { LATE_BET_GRACE_MS, SYNC_TROUBLE_MS, nameKey, spectatorBetProblem } from "./src/app/lib/spectator.js";
 import { THEMES, themeVars } from "./src/app/lib/themes.js";
 import { STANDARD_TRACK_LENGTH, emptyRacer, spaceEffectFor } from "./src/app/lib/tracks.js";
@@ -20,8 +20,10 @@ import { useStorage } from "./src/app/ui/common.jsx";
 import { TAB_BAR_SPACE, TabBar } from "./src/app/ui/layout.jsx";
 
 // Kept public from this file: tests/logic.test.mjs imports these from here.
+export { RACER_SETS, DEFAULT_OWNED_SETS, RACERS, normalizeOwnedSets, racerPool } from "./src/app/lib/racers.js";
 export { placeOddsFor, betPayout } from "./src/app/lib/game.js";
 export { betValue, nameKey, MAX_BET, spectatorBetProblem, LATE_BET_GRACE_MS } from "./src/app/lib/spectator.js";
+export { suggestRacers } from "./src/app/ui/RacerPicker.jsx";
 export { BACKUP_FORMAT, planRestore } from "./src/app/tabs/HistoryTab.jsx";
 
 export default function App() {
@@ -255,7 +257,9 @@ export default function App() {
 
   // House rules: table-level toggles for groups that don't play every part
   // of the official ruleset. Persisted like the theme, one device's choice.
-  const [houseRules, setHouseRules] = useState({ bettingEnabled: true, bronzeEnabled: true });
+  const [houseRules, setHouseRules] = useState({ bettingEnabled: true, bronzeEnabled: true, ownedSets: DEFAULT_OWNED_SETS });
+  const ownedSetsKey = normalizeOwnedSets(houseRules.ownedSets).join(",");
+  const racerRoster = React.useMemo(() => rosterFor(ownedSetsKey.split(",")), [ownedSetsKey]);
   const [showSettings, setShowSettings] = useState(false);
 
   useEffect(() => {
@@ -1363,6 +1367,7 @@ export default function App() {
   const hasTabBar = mode === "host" && !showChampion;
 
   return (
+    <RosterContext.Provider value={racerRoster}>
     <div
       className="min-h-screen"
       style={{ ...themeVars(theme), background: "var(--bg)", fontFamily: "'Nunito', sans-serif" }}
@@ -1688,6 +1693,7 @@ export default function App() {
         {showSettings && (
           <SettingsPanel
             houseRules={houseRules}
+            ownedSets={racerRoster.owned}
             updateHouseRule={updateHouseRule}
             themeId={themeId}
             changeTheme={changeTheme}
@@ -1908,5 +1914,6 @@ export default function App() {
         )}
       </div>
     </div>
+    </RosterContext.Provider>
   );
 }

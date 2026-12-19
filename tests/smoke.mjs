@@ -539,6 +539,59 @@ async function suite(target) {
   }
 
   // ---------------------------------------------------------------------------
+  console.log("\nRacer sets (Settings) and the draft's racer list");
+  {
+    // Base is owned by default; Second Wind (expansion) is off. At least one
+    // set stays on. Turning Second Wind on, before its names are listed, says
+    // so in the draft's "Browse all racers" sheet.
+    const { ctx, page, errors } = await openApp();
+    await tap(page, /^Skip$/).catch(() => {});
+    await page.locator('button[aria-label="Settings"]').click({ force: true });
+    await page.waitForTimeout(200);
+    const sw = (name) => page.locator(`button[role="switch"][aria-label="${name}"]`);
+    check((await sw("Base game").getAttribute("aria-checked")) === "true", "Base game is on by default");
+    check((await sw("Second Wind").getAttribute("aria-checked")) === "false", "Second Wind is off by default");
+    await sw("Base game").click({ force: true });
+    await page.waitForTimeout(150);
+    check((await sw("Base game").getAttribute("aria-checked")) === "true", "the last set on can't be turned off");
+    await sw("Second Wind").click({ force: true });
+    await page.waitForTimeout(150);
+    check((await sw("Second Wind").getAttribute("aria-checked")) === "true", "Second Wind turns on");
+    await page.screenshot({ path: join(SHOTS, "settings-racer-sets.png"), fullPage: true });
+    await page.reload();
+    await page.waitForSelector("#root *", { timeout: 10000 });
+    await page.waitForTimeout(500);
+    await tap(page, /^Skip$/).catch(() => {});
+    await page.locator('button[aria-label="Settings"]').click({ force: true });
+    await page.waitForTimeout(200);
+    check((await sw("Second Wind").getAttribute("aria-checked")) === "true", "owned sets are remembered after a reload");
+    await page.locator('button[aria-label="Settings"]').click({ force: true });
+    await startHosting(page);
+    await tap(page, /^Run a draft$/, 600);
+    await tap(page, /^Got it$/).catch(() => {});
+    await tap(page, /^2-player variant/);
+    await tap(page, /^Roll off/, 600);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      while (await hasButton(page, /^Roll$/)) await tap(page, /^Roll$/, 50);
+      await page.waitForTimeout(3200);
+      await tap(page, /^(Confirm order|Resolve tie)$/, 600);
+      if (await page.locator('input[placeholder="Card 1"]').count()) break;
+    }
+    await tap(page, /^Got it$/).catch(() => {});
+    await tap(page, /^Browse all racers/, 300);
+    const sheet = page.locator('[aria-label="Pick racers from the full list"]');
+    const racerButtons = await sheet.locator("button[aria-pressed]").count();
+    check(racerButtons === 36, `the list shows the 36 listed racers (${racerButtons})`);
+    check(/Second Wind racers aren’t listed yet/.test(await sheet.innerText()), "the list says Second Wind names aren't in yet");
+    await page.screenshot({ path: join(SHOTS, "draft-browse-sets.png") });
+    await sheet.locator('input[aria-label="Search racers"]').fill("mouth");
+    await page.waitForTimeout(150);
+    check((await sheet.locator("button[aria-pressed]").count()) === 1, "search narrows the list");
+    check(errors.length === 0, `no errors${errors.length ? `: ${errors.join(" / ")}` : ""}`);
+    await ctx.close();
+  }
+
+  // ---------------------------------------------------------------------------
   console.log("\nSpectator joins with a code and bets from their own phone");
   {
     const { ctx, page: host, errors } = await openApp();
