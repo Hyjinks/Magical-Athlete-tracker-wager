@@ -1,0 +1,52 @@
+// Two chrome themes. Racer colors and the "Magical Athlete" wordmark stay
+// fixed across both — only backgrounds, cards, and UI accents change.
+export const THEMES = {
+  poster: {
+    label: "Poster",
+    bg: "#E5402A",
+    paper: "#FFFDF8",
+    paper2: "#FFFCF5",
+    ink: "#1A1408",
+    red: "#C1301B",
+    yellow: "#F4B93B",
+    green: "#4C9A4C",
+    purple: "#8F72C4",
+    muted: "#6b6b6b",
+    mutedGreen: "#3F7D3F",
+    highlight: "#F5E3B3",
+    onBg: "#FDE7C8",
+    onBgMuted: "#FCEBC9",
+  },
+  calm: {
+    label: "Calm",
+    bg: "#1B2A22",
+    paper: "#F2E8D5",
+    paper2: "#F7EFDD",
+    ink: "#3E5445",
+    red: "#8C2F39",
+    yellow: "#C9A227",
+    green: "#3E7C59",
+    purple: "#7B4B94",
+    muted: "#6b6b6b",
+    mutedGreen: "#3E7C59",
+    highlight: "#E4D8B4",
+    onBg: "#E8DCC0",
+    onBgMuted: "#B9CDBF",
+  },
+};
+
+export const themeVars = (t) => ({
+  "--bg": t.bg,
+  "--paper": t.paper,
+  "--paper2": t.paper2,
+  "--ink": t.ink,
+  "--red": t.red,
+  "--yellow": t.yellow,
+  "--green": t.green,
+  "--purple": t.purple,
+  "--muted": t.muted,
+  "--mutedGreen": t.mutedGreen,
+  "--highlight": t.highlight,
+  "--onBg": t.onBg,
+  "--onBgMuted": t.onBgMuted,
+});

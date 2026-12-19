@@ -5,7 +5,7 @@
 // Steps: lint the source (refuses to build on any lint error) → generate the
 // Tailwind CSS from the source → bundle the app with esbuild → write a single
 // self-contained HTML page. Never hand-edit the built page or the published
-// artifact; change magical-athlete-tracker.jsx and rebuild.
+// artifact; change the app source (magical-athlete-tracker.jsx and src/app/) and rebuild.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -17,6 +17,7 @@ import { ESLint } from "eslint";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE = join(root, "magical-athlete-tracker.jsx");
+const APP_DIR = join(root, "src/app"); // the rest of the app, imported by SOURCE
 const OUT_DIR = join(root, "dist");
 const OUT_FILE = join(OUT_DIR, "magical-athlete.html");
 
@@ -29,10 +30,10 @@ const fail = (msg) => {
 // 1. Lint. esbuild happily bundles code with undefined names (it treats them as
 //    globals), so ESLint's no-undef is the only thing that catches a missing
 //    import before it breaks the page at runtime.
-step("Linting magical-athlete-tracker.jsx");
+step("Linting the app (magical-athlete-tracker.jsx, src/app/)");
 {
   const eslint = new ESLint({ cwd: root });
-  const results = await eslint.lintFiles([SOURCE]);
+  const results = await eslint.lintFiles([SOURCE, APP_DIR]);
   const errors = results.reduce((n, r) => n + r.errorCount, 0);
   const warnings = results.reduce((n, r) => n + r.warningCount, 0);
   if (errors || warnings) {
@@ -93,7 +94,7 @@ console.log(`  ok (${(js.length / 1024).toFixed(1)} KB)`);
 let build = "unknown";
 try {
   const sha = execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root }).toString().trim();
-  const dirty = execFileSync("git", ["status", "--porcelain", "--", "magical-athlete-tracker.jsx"], { cwd: root })
+  const dirty = execFileSync("git", ["status", "--porcelain", "--", "magical-athlete-tracker.jsx", "src/app"], { cwd: root })
     .toString()
     .trim();
   build = dirty ? `${sha}-dirty` : sha;

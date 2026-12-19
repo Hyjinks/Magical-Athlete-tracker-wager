@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 function buildId() {
   try {
     const sha = execFileSync("git", ["rev-parse", "--short", "HEAD"]).toString().trim();
-    const dirty = execFileSync("git", ["status", "--porcelain", "--", "magical-athlete-tracker.jsx"])
+    const dirty = execFileSync("git", ["status", "--porcelain", "--", "magical-athlete-tracker.jsx", "src/app"])
       .toString()
       .trim();
     return dirty ? `${sha}-dirty` : sha;

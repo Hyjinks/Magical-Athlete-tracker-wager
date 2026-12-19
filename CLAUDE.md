@@ -5,9 +5,12 @@ Mobile-first: it's used on phones at the table.
 
 ## Source of truth
 
-- **`magical-athlete-tracker.jsx` in this repo is the app.** One file, React 18,
-  Tailwind classes, lucide-react icons, storage through `window.storage`.
-- It ships two ways, both built from that one file:
+- **The app is `magical-athlete-tracker.jsx` (the root `App` component) plus the
+  modules it imports from `src/app/`** (see Layout). React 18, Tailwind classes,
+  lucide-react icons, storage through `window.storage`. It was one ~8,500-line
+  file until December 2026; it was split with pure moves (no code changed) to make
+  room for the Second Wind expansion.
+- It ships two ways, both built from that same source:
   - **claude.ai artifact** (`npm run build:artifact` → `dist/magical-athlete.html`):
     https://claude.ai/artifact/7NwzKSA9UdiRtRmhZ7z47U (also shown as
     `claude.ai/code/artifact/33a756bd-…`). Changes only when republished.
@@ -29,7 +32,9 @@ Mobile-first: it's used on phones at the table.
 
 ## Every change: the checklist
 
-1. Edit `magical-athlete-tracker.jsx` only.
+1. Edit the app source only: `magical-athlete-tracker.jsx` and `src/app/`. Each
+   `.jsx` module needs `import React` (the artifact build uses the classic JSX
+   transform) and its own icon/hook imports — lint catches a missing one.
 2. `npm run check` — lint, both builds, smoke test against both. All must pass.
    - Lint errors block the build. Warnings are allowed but read them.
 3. Look at the phone-screen screenshots in `test-results/` for any tab you touched
@@ -170,7 +175,19 @@ npm run check
 ## Layout
 
 ```
-magical-athlete-tracker.jsx   the app
+magical-athlete-tracker.jsx   the app's root component, App() (state, race logic, tabs)
+src/app/lib/                  no UI: racers.js (names, colours), game.js (dice, odds,
+                              payouts, career stats), themes.js, tracks.js (boards,
+                              Wild Wilds spaces), device.js (wake lock, buzz, join
+                              links), spectator.js (bet format/checks), draft.js
+src/app/ui/                   shared pieces: common.jsx (hooks, QR, storage hook),
+                              chrome.jsx (header, settings, help, onboarding),
+                              layout.jsx (cards, tab bar, confetti), RacerPicker.jsx
+src/app/tabs/                 one file per host tab: SetupTab, DraftAssistant,
+                              BettingTab (+ replay), TrackTab (+ effect prompt),
+                              DiceTab, HistoryTab (+ backups)
+src/app/screens/              Landing (hero, intro tour, mode chooser),
+                              SpectatorView, GameComplete
 scripts/build-artifact.mjs    the only way to build the artifact → dist/magical-athlete.html
 scripts/artifact/entry.jsx    artifact entry: mounts the app
 index.html, src/main.jsx      web app entry (Vite) → dist-web/
@@ -191,9 +208,12 @@ archive/                      old versions, reference only (not built or linted)
 
 ## Known issues (October 2026 review)
 
+- Undo across turns/skips and the spectator track + tripped view are done (Oct 2026).
 - Spectators on other phones: Firestore is wired up (web app only). A host-phone plus
   desktop-browser spectator test passed on 10 Oct 2026; a spectator on a real phone,
   several spectators at once, and a 3-4 phone practice run are still to do. The host's
   join screen shows a QR code (library `qrcode-generator`; only when the page has a
   shareable http(s) address). Not yet scanned with a real phone camera.
-- `App()` is ~1,600 lines; the file is ~7,300.
+- `App()` is ~1,890 lines and still one component (Dec 2026). Next step of the
+  split: move race state and its handlers (moves, undo, turns, effects) into a
+  hook, so expansion rules (eliminated racers, cancelled races) land in one place.
