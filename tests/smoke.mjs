@@ -249,6 +249,11 @@ async function suite(target) {
     const text = await bodyText(page);
     check(/Host a game/.test(text), "landing shows Host a game");
     check(await hasButton(page, /^Join$/), "landing shows Join");
+    // The first-visit flag wipe must not leave the page wider than the phone
+    // (Chrome on Android then zooms the whole page out).
+    await page.waitForTimeout(2500);
+    const widths = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+    check(widths[0] <= widths[1], `after the flag wipe the page is no wider than the phone (${widths[0]} vs ${widths[1]}px)`);
     check(errors.length === 0, `no errors on load${errors.length ? `: ${errors.join(" / ")}` : ""}`);
     await ctx.close();
   }
