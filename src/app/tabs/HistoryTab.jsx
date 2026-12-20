@@ -2,33 +2,38 @@ import React, { useEffect, useRef, useState } from "react";
 import { Download, Save, Trophy, Upload } from "lucide-react";
 import { CareerStatsCard } from "../screens/GameComplete.jsx";
 import { Card, ConfirmButton, SectionTitle } from "../ui/layout.jsx";
+import {
+  KEYS,
+  deleteRace,
+  hasKey,
+  loadRaces,
+  loadText,
+  raceKey,
+  saveHistoryIndex,
+  saveRace,
+  saveText,
+} from "../services/storage.js";
 
 // --- Backup and restore (History tab) ---
 // Saved games live only in this browser's storage, which a phone can wipe.
 // A backup file holds every saved race plus the rosters and house rules; a
 // restore merges it back in without overwriting or deleting anything.
 export const BACKUP_FORMAT = "magical-athlete-backup";
-const BACKUP_SETTING_KEYS = ["roster", "bettor-roster", "house-rules", "theme-preference"];
+const BACKUP_SETTING_KEYS = [KEYS.roster, KEYS.bettorRoster, KEYS.houseRules, KEYS.theme];
 const HISTORY_CAP = 100;
 
 async function buildBackup() {
-  const read = async (k) => {
-    try {
-      const r = await window.storage.get(k, false);
-      return r ? r.value : null;
-    } catch (e) {
-      return null;
-    }
-  };
+  // Records go into the file exactly as stored; restoring upgrades them.
+  const read = (k) => loadText(k, null);
   let ids = [];
   try {
-    ids = JSON.parse((await read("history-index")) || "[]");
+    ids = JSON.parse((await read(KEYS.historyIndex)) || "[]");
   } catch (e) {
     ids = [];
   }
   const races = [];
   for (const id of Array.isArray(ids) ? ids : []) {
-    const v = await read(`race:${id}`);
+    const v = await read(raceKey(id));
     if (!v) continue;
     try {
       races.push(JSON.parse(v));
@@ -154,7 +159,7 @@ function BackupCard({ historyIndex, setHistoryIndex, records, msg, setMsg }) {
       const existingSettings = {};
       for (const k of BACKUP_SETTING_KEYS) {
         try {
-          existingSettings[k] = !!(await window.storage.get(k, false));
+          existingSettings[k] = await hasKey(k);
         } catch (e) {
           existingSettings[k] = false;
         }
@@ -167,10 +172,10 @@ function BackupCard({ historyIndex, setHistoryIndex, records, msg, setMsg }) {
       );
       // Races first, the index last: if anything fails part-way, nothing
       // visible has changed.
-      for (const r of plan.writes) await window.storage.set(`race:${r.id}`, JSON.stringify(r), false);
-      await window.storage.set("history-index", JSON.stringify(plan.index), false);
-      for (const [k, v] of Object.entries(plan.settings)) await window.storage.set(k, v, false);
-      plan.deletes.forEach((id) => window.storage.delete(`race:${id}`, false).catch(() => {}));
+      for (const r of plan.writes) await saveRace(r);
+      await saveHistoryIndex(plan.index);
+      for (const [k, v] of Object.entries(plan.settings)) await saveText(k, v);
+      plan.deletes.forEach((id) => deleteRace(id).catch(() => {}));
       setHistoryIndex(plan.index);
       const extra = Object.keys(plan.settings).length
         ? " Restored rosters and house rules apply next time the app opens."
@@ -250,16 +255,7 @@ export function HistoryTab({ historyIndex, setHistoryIndex, activeSessionId }) {
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const loaded = [];
-      for (const id of historyIndex) {
-        try {
-          const res = await window.storage.get(`race:${id}`, false);
-          if (res) loaded.push(JSON.parse(res.value));
-        } catch (e) {
-          // skip
-        }
-      }
-      setRecords(loaded);
+      setRecords(await loadRaces(historyIndex));
       setLoading(false);
     })();
   }, [historyIndex]);
@@ -269,8 +265,8 @@ export function HistoryTab({ historyIndex, setHistoryIndex, activeSessionId }) {
     setHistoryIndex(next);
     setRecords((prev) => prev.filter((r) => r.id !== id));
     try {
-      await window.storage.set("history-index", JSON.stringify(next), false);
-      await window.storage.delete(`race:${id}`, false);
+      await saveHistoryIndex(next);
+      await deleteRace(id);
     } catch (e) {
       // best effort
     }

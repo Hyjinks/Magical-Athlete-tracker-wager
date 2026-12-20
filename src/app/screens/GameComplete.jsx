@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Trophy } from "lucide-react";
 import { computeCareerStats } from "../lib/game.js";
 import { Card, Confetti, SectionTitle } from "../ui/layout.jsx";
+import { loadRaces } from "../services/storage.js";
 
 export function GameCompleteScreen({ historyIndex, sessionId, onNewGame, onKeepRacing }) {
   const [records, setRecords] = useState([]);
@@ -10,18 +11,7 @@ export function GameCompleteScreen({ historyIndex, sessionId, onNewGame, onKeepR
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const loaded = [];
-      for (const id of historyIndex) {
-        try {
-          const res = await window.storage.get(`race:${id}`, false);
-          if (res) {
-            const rec = JSON.parse(res.value);
-            if (rec.sessionId === sessionId) loaded.push(rec);
-          }
-        } catch (e) {
-          // skip
-        }
-      }
+      const loaded = (await loadRaces(historyIndex)).filter((rec) => rec.sessionId === sessionId);
       setRecords(loaded);
       setLoading(false);
     })();

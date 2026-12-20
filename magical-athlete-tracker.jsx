@@ -17,12 +17,26 @@ import { SetupTab } from "./src/app/tabs/SetupTab.jsx";
 import { SpaceEffectPrompt, TrackTab } from "./src/app/tabs/TrackTab.jsx";
 import { ArriveOnce, ChromeButton, Header, HelpPanel, SettingsPanel, useOnboarding } from "./src/app/ui/chrome.jsx";
 import { useStorage } from "./src/app/ui/common.jsx";
+import {
+  KEYS,
+  deleteRace,
+  loadHouseRules,
+  loadText,
+  saveHistoryIndex,
+  saveHouseRules,
+  saveJSON,
+  saveRace,
+  saveSessionText,
+  saveText,
+  serializeSession,
+} from "./src/app/services/storage.js";
 import { TAB_BAR_SPACE, TabBar } from "./src/app/ui/layout.jsx";
 
 // Kept public from this file: tests/logic.test.mjs imports these from here.
 export { placeOddsFor, betPayout } from "./src/app/lib/game.js";
 export { betValue, nameKey, MAX_BET, spectatorBetProblem, LATE_BET_GRACE_MS } from "./src/app/lib/spectator.js";
 export { BACKUP_FORMAT, planRestore } from "./src/app/tabs/HistoryTab.jsx";
+export { SCHEMA_VERSIONS, upgrade, loadRace, saveRace, loadSession, serializeSession, loadHouseRules, saveHouseRules } from "./src/app/services/storage.js";
 
 export default function App() {
   const { ready, roster, bettorRoster, historyIndex, setHistoryIndex, savedSession } = useStorage();
@@ -235,19 +249,15 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      try {
-        const saved = await window.storage.get("theme-preference", false);
-        if (saved && THEMES[saved.value]) setThemeId(saved.value);
-      } catch (e) {
-        // best effort — default theme stands
-      }
+      const saved = await loadText(KEYS.theme, null); // null: default theme stands
+      if (saved && THEMES[saved]) setThemeId(saved);
     })();
   }, []);
 
   const changeTheme = async (id) => {
     setThemeId(id);
     try {
-      await window.storage.set("theme-preference", id, false);
+      await saveText(KEYS.theme, id);
     } catch (e) {
       // best effort
     }
@@ -260,22 +270,15 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      try {
-        const saved = await window.storage.get("house-rules", false);
-        if (saved) {
-          const parsed = JSON.parse(saved.value);
-          setHouseRules((prev) => ({ ...prev, ...parsed }));
-        }
-      } catch (e) {
-        // best effort — defaults stand
-      }
+      const saved = await loadHouseRules(); // null: defaults stand
+      if (saved) setHouseRules((prev) => ({ ...prev, ...saved }));
     })();
   }, []);
 
   const updateHouseRule = async (key, value) => {
     setHouseRules((prev) => {
       const next = { ...prev, [key]: value };
-      window.storage.set("house-rules", JSON.stringify(next), false).catch(() => {});
+      saveHouseRules(next).catch(() => {});
       return next;
     });
   };
@@ -449,12 +452,12 @@ export default function App() {
       sessionPin,
       spectatorNames,
     };
-    const serialized = JSON.stringify(snapshot);
+    const serialized = serializeSession(snapshot);
     if (serialized === lastSnapshotRef.current) return;
     lastSnapshotRef.current = serialized;
     clearTimeout(sessionWriteTimerRef.current);
     sessionWriteTimerRef.current = setTimeout(() => {
-      window.storage.set("app-session", serialized, false).catch(() => {});
+      saveSessionText(serialized).catch(() => {});
     }, 700);
   });
 
@@ -489,7 +492,7 @@ export default function App() {
   const persistBettors = useCallback(async (list) => {
     try {
       const payload = list.map((b) => b.name).filter((n) => n.trim());
-      await window.storage.set("bettor-roster", JSON.stringify(payload), false);
+      await saveJSON(KEYS.bettorRoster, payload);
     } catch (e) {
       // best effort
     }
@@ -501,7 +504,7 @@ export default function App() {
         const payload = list
           .filter((r) => r.name.trim())
           .map((r) => ({ name: r.name, player: r.player, notes: r.notes, color: r.color }));
-        await window.storage.set("roster", JSON.stringify(payload), false);
+        await saveJSON(KEYS.roster, payload);
       } catch (e) {
         // best effort
       }
@@ -1314,6 +1317,7 @@ export default function App() {
       id: uid(),
       date: new Date().toISOString(),
       trackLength,
+      board: trackName,
       sessionId: gameSession?.id ?? null,
       racers: validRacers.map((r) => ({ name: r.name, player: r.player || "", color: r.color })),
       finishOrder: finishOrder
@@ -1331,15 +1335,15 @@ export default function App() {
       })),
     };
     try {
-      await window.storage.set(`race:${record.id}`, JSON.stringify(record), false);
+      await saveRace(record);
       const combined = [record.id, ...historyIndex];
       const idx = combined.slice(0, 100);
       const droppedIds = combined.slice(100); // fell off the cap — clean up their storage
-      await window.storage.set("history-index", JSON.stringify(idx), false);
+      await saveHistoryIndex(idx);
       setHistoryIndex(idx);
       setSavedThisRace(true);
       droppedIds.forEach((droppedId) => {
-        window.storage.delete(`race:${droppedId}`, false).catch(() => {});
+        deleteRace(droppedId).catch(() => {});
       });
       // Apply each bettor's net to their running bankroll — once per race,
       // guarded by the savedThisRace check at the top.

@@ -725,6 +725,7 @@ async function suite(target) {
     const backup = JSON.parse(readFileSync(file, "utf8"));
     check(backup.format === "magical-athlete-backup" && backup.races.length === 1 && backup.races[0].winner === "Banana", "Back up saves a file with the saved race in it");
     check(/Backup of 1 saved race made/.test(await bodyText(page)), "and says so");
+    check(backup.races[0].v === 1 && backup.races[0].board === "mild", "a saved race records its board and its schema version");
 
     // The phone forgets its history; the backup brings it back
     await page.evaluate(() => {
@@ -747,6 +748,21 @@ async function suite(target) {
     await page.locator('input[type="file"]').setInputFiles({ name: "notes.json", mimeType: "application/json", buffer: Buffer.from('{"hello":1}') });
     await page.waitForTimeout(800);
     check(/isn't a Magical Athlete backup/.test(await bodyText(page)), "a file that isn't a backup is refused, plainly");
+    // A race saved before records had versions (no `v`, no `board`) still shows
+    await page.evaluate(() => {
+      const old = { id: "oldrace1", date: "2026-11-01T19:00:00.000Z", trackLength: 30, racers: [{ name: "Egg", player: "", color: "#E5402A" }, { name: "Hare", player: "", color: "#2A6FE5" }], finishOrder: ["Egg", "Hare"], winner: "Egg", totalPool: 0, results: [] };
+      localStorage.setItem("ma:race:oldrace1", JSON.stringify(old));
+      const idx = JSON.parse(localStorage.getItem("ma:history-index") || "[]");
+      localStorage.setItem("ma:history-index", JSON.stringify([...idx, "oldrace1"]));
+    });
+    await page.reload();
+    await page.waitForTimeout(800);
+    await tap(page, /Continue your game|Let's race/, 1200);
+    await tap(page, /Let's race/, 1200).catch(() => {});
+    await tap(page, /^History$/, 800);
+    text = await bodyText(page);
+    check(/Egg/.test(text) && /Banana/.test(text), "a race saved before versions existed still shows in the history");
+    check(!("v" in JSON.parse(await page.evaluate(() => localStorage.getItem("ma:race:oldrace1")))), "and opening it doesn't rewrite it");
     await page.screenshot({ path: join(SHOTS, "history-backup.png"), fullPage: true });
     check(errors.length === 0, `no errors${errors.length ? `: ${errors.join(" / ")}` : ""}`);
     await ctx.close();

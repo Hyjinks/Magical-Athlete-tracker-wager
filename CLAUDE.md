@@ -122,6 +122,15 @@ npm run check
   phone, first to bet keeps it; shared as `takenNames`) and turns bets down with
   `spectatorBetProblem()` — late (past `LATE_BET_GRACE_MS`), invalid, or someone
   else's name — by deleting them; the spectator's phone notices and says why.
+- **Saved data on the phone goes through `src/app/services/storage.js`.** Don't call
+  `window.storage` with `shared = false` anywhere else. Saved races, the game in
+  progress (`app-session`) and house rules carry a schema version `v`; records saved
+  before December 2026 have none (= version 0). Reading upgrades a record in memory
+  one step at a time (`UPGRADES` in that file) and never rewrites it; it's written at
+  the new version only when the app next saves it. To change a saved shape (e.g. for
+  an expansion), add a step to the end of its list — additive only, safe to run
+  twice — plus a fixture test in `tests/logic.test.mjs`. Shared keys are not
+  versioned there (the rules check their exact JSON).
 - **Backups.** Saved games (`history-index`, `race:<id>`), rosters and house
   rules can be backed up to a file and restored from the History tab
   (`buildBackup` / `planRestore`). A new personal key worth keeping across
@@ -188,6 +197,7 @@ src/app/tabs/                 one file per host tab: SetupTab, DraftAssistant,
                               DiceTab, HistoryTab (+ backups)
 src/app/screens/              Landing (hero, intro tour, mode chooser),
                               SpectatorView, GameComplete
+src/app/services/storage.js   everything saved on this phone; versioned records
 scripts/build-artifact.mjs    the only way to build the artifact → dist/magical-athlete.html
 scripts/artifact/entry.jsx    artifact entry: mounts the app
 index.html, src/main.jsx      web app entry (Vite) → dist-web/
