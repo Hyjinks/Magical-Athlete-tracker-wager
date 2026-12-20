@@ -49,6 +49,7 @@ import { TAB_BAR_SPACE, TabBar } from "./src/app/ui/layout.jsx";
 export { placeOddsFor, betPayout } from "./src/app/lib/game.js";
 export { betValue, nameKey, MAX_BET, spectatorBetProblem, LATE_BET_GRACE_MS } from "./src/app/lib/spectator.js";
 export { BACKUP_FORMAT, planRestore } from "./src/app/tabs/HistoryTab.jsx";
+export { filterRaces, racerProfile, bettorProfile, racesWithoutBoard } from "./src/app/lib/history.js";
 export { SCHEMA_VERSIONS, upgrade, loadRace, saveRace, loadSession, serializeSession, loadHouseRules, saveHouseRules } from "./src/app/services/storage.js";
 
 export default function App() {

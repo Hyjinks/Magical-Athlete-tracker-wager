@@ -188,7 +188,8 @@ magical-athlete-tracker.jsx   the app's root component, App() (state, setup, sco
 src/app/lib/                  no UI: racers.js (names, colours), game.js (dice, odds,
                               payouts, career stats), themes.js, tracks.js (boards,
                               Wild Wilds spaces), device.js (wake lock, buzz, join
-                              links), spectator.js (bet format/checks), draft.js
+                              links), spectator.js (bet format/checks), draft.js,
+                              history.js (History filters, racer/bettor pages)
 src/app/ui/                   shared pieces: common.jsx (hooks, QR, storage hook),
                               chrome.jsx (header, settings, help, onboarding),
                               layout.jsx (cards, tab bar, confetti), RacerPicker.jsx
