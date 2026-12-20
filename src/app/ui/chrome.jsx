@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Flag, Sparkles } from "lucide-react";
+import { DEFAULT_OWNED_SETS, RACER_SETS } from "../lib/racers.js";
 import { THEMES } from "../lib/themes.js";
 import { Card, SectionTitle } from "./layout.jsx";
 import { KEYS, loadJSON, saveJSON } from "../services/storage.js";
@@ -309,7 +310,12 @@ function SettingsToggle({ label, hint, checked, onChange }) {
   );
 }
 
-export function SettingsPanel({ houseRules, updateHouseRule, themeId, changeTheme, onClose }) {
+export function SettingsPanel({ houseRules, ownedSets = DEFAULT_OWNED_SETS, updateHouseRule, themeId, changeTheme, onClose }) {
+  const toggleSet = (id, on) => {
+    const next = on ? [...ownedSets, id] : ownedSets.filter((x) => x !== id);
+    if (!next.length) return; // keep at least one set
+    updateHouseRule("ownedSets", RACER_SETS.map((s) => s.id).filter((x) => next.includes(x)));
+  };
   return (
     <Card>
       <div className="flex items-center justify-between mb-2">
@@ -347,6 +353,25 @@ export function SettingsPanel({ houseRules, updateHouseRule, themeId, changeThem
         checked={houseRules.bronzeEnabled}
         onChange={(v) => updateHouseRule("bronzeEnabled", v)}
       />
+      <p className="text-sm font-medium mb-1" style={{ color: "var(--ink)" }}>
+        Racer sets
+      </p>
+      <p className="text-xs mb-3" style={{ color: "var(--muted)" }}>
+        Which boxes you own. Racer search and the draft only offer racers from these.
+      </p>
+      {RACER_SETS.map((set) => {
+        const on = ownedSets.includes(set.id);
+        const last = on && ownedSets.length === 1;
+        return (
+          <SettingsToggle
+            key={set.id}
+            label={set.name}
+            hint={last ? `${set.hint} At least one set stays on.` : set.hint}
+            checked={on}
+            onChange={(v) => toggleSet(set.id, v)}
+          />
+        );
+      })}
       <p className="text-xs" style={{ color: "var(--muted)" }}>
         Want a shorter game? The race count is set per-draft — look for it when you run a draft.
       </p>
