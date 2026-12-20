@@ -245,3 +245,48 @@ test("saved races, the game in progress and house rules round-trip through stora
     delete globalThis.window;
   }
 });
+
+// ---- Race history views (src/app/lib/history.js) ----
+const { filterRaces, racerProfile, bettorProfile, racesWithoutBoard } = app;
+
+// Newest first, as the History tab loads them.
+const HISTORY = [
+  { id: "r4", date: "2026-12-20T20:00:00Z", board: "wild", sessionId: "s2", racers: [{ name: "Hare", player: "Adam" }, { name: "Egg", player: "Ann" }], finishOrder: ["Hare", "Egg"], winner: "Hare", results: [{ name: "Gran", staked: 10, payout: 25, net: 15 }] },
+  { id: "r3", date: "2026-12-20T19:00:00Z", board: "mild", sessionId: "s2", racers: [{ name: "Hare", player: "Ann" }, { name: "Egg", player: "Adam" }], finishOrder: ["Hare", "Egg"], winner: "Hare", results: [{ name: "Gran", staked: 10, payout: 0, net: -10 }, { name: "Bob", staked: 5, payout: 12.5, net: 7.5 }] },
+  { id: "r2", date: "2026-12-01T19:00:00Z", board: "wild", sessionId: "s1", racers: [{ name: "Hare", player: "Adam" }, { name: "Egg" }, { name: "Banana" }], finishOrder: ["Egg", "Banana"], winner: "Egg", results: [] },
+  // Saved before boards were recorded, and sparse
+  { id: "r1", date: "2026-11-01T19:00:00Z", board: null, racers: [{ name: "Hare" }], winner: "Hare" },
+];
+
+test("history filters: all, this game night, each board", () => {
+  assert.deepEqual(filterRaces(HISTORY, "all", "s2").map((r) => r.id), ["r4", "r3", "r2", "r1"]);
+  assert.deepEqual(filterRaces(HISTORY, "session", "s2").map((r) => r.id), ["r4", "r3"]);
+  assert.equal(filterRaces(HISTORY, "session", null).length, 4); // no game on: everything
+  assert.deepEqual(filterRaces(HISTORY, "wild").map((r) => r.id), ["r4", "r2"]);
+  assert.deepEqual(filterRaces(HISTORY, "mild").map((r) => r.id), ["r3"]);
+  assert.equal(racesWithoutBoard(HISTORY), 1);
+});
+
+test("a racer's page: wins, seconds, best run, who raced them", () => {
+  const hare = racerProfile(HISTORY, "Hare");
+  assert.equal(hare.entered, 4);
+  assert.equal(hare.wins, 3);
+  assert.equal(hare.seconds, 0);
+  assert.equal(hare.bestStreak, 2); // r3, r4 (r2 broke the run after r1)
+  assert.deepEqual(hare.players, ["Adam", "Ann"]);
+  assert.deepEqual(hare.recent.map((r) => [r.id, r.place]), [["r4", 1], ["r3", 1], ["r2", null], ["r1", 1]]);
+  const egg = racerProfile(HISTORY, "Egg");
+  assert.deepEqual([egg.entered, egg.wins, egg.seconds], [3, 1, 2]);
+  assert.equal(racerProfile(HISTORY, "Nobody").entered, 0);
+  assert.equal(racerProfile(HISTORY, "Nobody").winRate, 0);
+});
+
+test("a bettor's page: totals, net and biggest win", () => {
+  const gran = bettorProfile(HISTORY, "Gran");
+  assert.deepEqual([gran.races, gran.staked, gran.payout, gran.net], [2, 20, 25, 5]);
+  assert.deepEqual(gran.best, { payout: 25, date: "2026-12-20T20:00:00Z", winner: "Hare" });
+  assert.deepEqual(gran.recent.map((r) => r.net), [15, -10]);
+  const bob = bettorProfile(HISTORY, "Bob");
+  assert.equal(bob.net, 7.5);
+  assert.equal(bettorProfile(HISTORY, "Nobody").best, null);
+});

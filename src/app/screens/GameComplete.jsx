@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Trophy } from "lucide-react";
+import { ChevronRight, Trophy } from "lucide-react";
 import { computeCareerStats } from "../lib/game.js";
 import { Card, Confetti, SectionTitle } from "../ui/layout.jsx";
 import { loadRaces } from "../services/storage.js";
@@ -116,7 +116,35 @@ export function GameCompleteScreen({ historyIndex, sessionId, onNewGame, onKeepR
   );
 }
 
-export function CareerStatsCard({ records }) {
+// A name and its figure. With onPick it's a button (a full 48px row) that
+// opens that name's page; without, plain text as before.
+function StatRow({ label, onPick, children }) {
+  if (!onPick) {
+    return (
+      <div className="flex items-center justify-between text-sm">
+        <span>{label}</span>
+        {children}
+      </div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-label={`${label}: open their history`}
+      className="w-full flex items-center justify-between text-sm text-left rounded px-1 -mx-1"
+    >
+      <span className="underline decoration-dotted underline-offset-4">{label}</span>
+      <span className="flex items-center gap-1">
+        {children}
+        <ChevronRight size={14} color="var(--muted)" aria-hidden="true" />
+      </span>
+    </button>
+  );
+}
+
+// onPickRacer / onPickBettor (optional): tapping a name opens their page.
+export function CareerStatsCard({ records, onPickRacer, onPickBettor }) {
   const [expanded, setExpanded] = useState(false);
   const stats = computeCareerStats(records);
   const topRacers = stats.racerList.filter((r) => r.entered >= 1).slice(0, 5);
@@ -165,12 +193,11 @@ export function CareerStatsCard({ records }) {
               </p>
               <div className="space-y-1">
                 {topRacers.map((r) => (
-                  <div key={r.name} className="flex items-center justify-between text-sm">
-                    <span>{r.name}</span>
+                  <StatRow key={r.name} onPick={onPickRacer && (() => onPickRacer(r.name))} label={r.name}>
                     <span className="font-mono text-xs" style={{ color: "var(--muted)" }}>
                       {r.wins}/{r.entered} · {Math.round(r.winRate * 100)}%
                     </span>
-                  </div>
+                  </StatRow>
                 ))}
               </div>
             </div>
@@ -183,8 +210,7 @@ export function CareerStatsCard({ records }) {
               </p>
               <div className="space-y-1">
                 {topBettors.map((b) => (
-                  <div key={b.name} className="flex items-center justify-between text-sm">
-                    <span>{b.name}</span>
+                  <StatRow key={b.name} onPick={onPickBettor && (() => onPickBettor(b.name))} label={b.name}>
                     <span
                       className="font-mono text-xs font-semibold"
                       style={{ color: b.net >= 0 ? "var(--green)" : "var(--red)" }}
@@ -192,7 +218,7 @@ export function CareerStatsCard({ records }) {
                       {b.net >= 0 ? "+" : ""}
                       {b.net.toFixed(2)}
                     </span>
-                  </div>
+                  </StatRow>
                 ))}
               </div>
             </div>

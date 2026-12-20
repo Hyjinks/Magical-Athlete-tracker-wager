@@ -763,6 +763,22 @@ async function suite(target) {
     text = await bodyText(page);
     check(/Egg/.test(text) && /Banana/.test(text), "a race saved before versions existed still shows in the history");
     check(!("v" in JSON.parse(await page.evaluate(() => localStorage.getItem("ma:race:oldrace1")))), "and opening it doesn't rewrite it");
+
+    // Race history: board filters, and a racer's own page
+    await tap(page, /^Mild Mile$/, 400);
+    text = await bodyText(page);
+    check(/Banana/.test(text) && !/Egg → Hare/.test(text) && /1 older race didn't record the board/.test(text), "the Mild Mile filter shows only Mild Mile races and says one older race has no board");
+    await tap(page, /^Wild Wilds$/, 400);
+    check(/No saved races match this filter/.test(await bodyText(page)), "a filter with no races says so");
+    await tap(page, /^All$/, 400);
+    await tap(page, /^Career stats/, 400);
+    await page.screenshot({ path: join(SHOTS, "history-filter.png") });
+    await tap(page, /^Banana/, 400);
+    text = await bodyText(page);
+    check(/Race by race/i.test(text) && /All races/.test(text) && /Won/.test(text), "tapping a racer in Career stats opens their page");
+    await page.screenshot({ path: join(SHOTS, "history-racer.png") });
+    await tap(page, /All races/, 400);
+    check(/Race history/.test(await bodyText(page)) && !/Race by race/i.test(await bodyText(page)), "and back goes to all races");
     await page.screenshot({ path: join(SHOTS, "history-backup.png"), fullPage: true });
     check(errors.length === 0, `no errors${errors.length ? `: ${errors.join(" / ")}` : ""}`);
     await ctx.close();

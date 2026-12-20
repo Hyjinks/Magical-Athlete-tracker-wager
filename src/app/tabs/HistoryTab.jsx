@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Download, Save, Trophy, Upload } from "lucide-react";
+import { ChevronLeft, Clock, Download, Save, Trophy, Upload } from "lucide-react";
+import { BOARD_NAMES, bettorProfile, filterRaces, racerProfile, racesWithoutBoard } from "../lib/history.js";
 import { CareerStatsCard } from "../screens/GameComplete.jsx";
 import { Card, ConfirmButton, SectionTitle } from "../ui/layout.jsx";
 import {
@@ -246,11 +247,148 @@ function BackupCard({ historyIndex, setHistoryIndex, records, msg, setMsg }) {
   );
 }
 
+// --- Race history: filters and per-racer / per-bettor pages ---
+const shortDate = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+const money = (n) => `${n >= 0 ? "+" : ""}${n.toFixed(2)}`;
+
+// Pick-one chips. Each button is the 48px tap area; the pill is drawn inside.
+function FilterChips({ options, value, onChange }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-1" role="group" aria-label="Show races">
+      {options.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={value === id}
+          onClick={() => onChange(id)}
+          className="flex items-center"
+        >
+          <span
+            className="px-3 rounded-full text-xs font-mono font-semibold flex items-center"
+            style={{
+              height: 28,
+              background: value === id ? "var(--red)" : "var(--paper)",
+              color: value === id ? "var(--paper2)" : "var(--ink)",
+              border: "1.5px solid var(--ink)",
+            }}
+          >
+            {label}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Figure({ label, value, color }) {
+  return (
+    <div className="rounded-lg px-2 py-2 text-center" style={{ background: "var(--paper)" }}>
+      <p className="font-mono text-lg font-bold" style={{ color: color || "var(--ink)" }}>
+        {value}
+      </p>
+      <p className="text-[11px] font-mono uppercase" style={{ color: "var(--muted)" }}>
+        {label}
+      </p>
+    </div>
+  );
+}
+
+function BackButton({ onBack }) {
+  return (
+    <button type="button" onClick={onBack} className="flex items-center gap-1 text-sm font-semibold -ml-1 mb-1">
+      <ChevronLeft size={18} aria-hidden="true" /> All races
+    </button>
+  );
+}
+
+function RacerPage({ records, name, onBack }) {
+  const p = racerProfile(records, name);
+  return (
+    <Card>
+      <BackButton onBack={onBack} />
+      <SectionTitle icon={Trophy}>{name}</SectionTitle>
+      {p.players.length > 0 && (
+        <p className="text-xs mb-2" style={{ color: "var(--muted)" }}>
+          Raced by {p.players.join(", ")}
+        </p>
+      )}
+      <div className="grid grid-cols-4 gap-2 mb-3">
+        <Figure label="Races" value={p.entered} />
+        <Figure label="Wins" value={p.wins} color="var(--red)" />
+        <Figure label="2nd" value={p.seconds} />
+        <Figure label="Win %" value={`${Math.round(p.winRate * 100)}`} />
+      </div>
+      {p.bestStreak > 1 && (
+        <p className="text-sm mb-3">
+          Best run: <strong>{p.bestStreak} wins in a row</strong>
+        </p>
+      )}
+      <p className="text-xs font-mono uppercase mb-1" style={{ color: "var(--muted)" }}>
+        Race by race
+      </p>
+      <div className="space-y-1">
+        {p.recent.map((r) => (
+          <div key={r.id} className="flex items-center justify-between text-sm px-2 py-1.5 rounded" style={{ background: "var(--paper)" }}>
+            <span>
+              {r.place === 1 ? "🥇 Won" : r.place === 2 ? "🥈 2nd" : "Unplaced"}
+              {r.player ? <span style={{ color: "var(--muted)" }}> · {r.player}</span> : null}
+            </span>
+            <span className="font-mono text-xs" style={{ color: "var(--muted)" }}>
+              {r.board ? `${BOARD_NAMES[r.board]} · ` : ""}
+              {shortDate(r.date)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function BettorPage({ records, name, onBack }) {
+  const p = bettorProfile(records, name);
+  return (
+    <Card>
+      <BackButton onBack={onBack} />
+      <SectionTitle icon={Trophy}>{name}</SectionTitle>
+      <div className="grid grid-cols-3 gap-2 mb-3">
+        <Figure label="Races bet" value={p.races} />
+        <Figure label="Staked" value={p.staked.toFixed(2)} />
+        <Figure label="Net" value={money(p.net)} color={p.net >= 0 ? "var(--green)" : "var(--red)"} />
+      </div>
+      {p.best && (
+        <p className="text-sm mb-3">
+          Biggest win: <strong>{p.best.payout.toFixed(2)}</strong>
+          {p.best.winner ? ` when ${p.best.winner} won` : ""}, {shortDate(p.best.date)}
+        </p>
+      )}
+      <p className="text-xs font-mono uppercase mb-1" style={{ color: "var(--muted)" }}>
+        Race by race
+      </p>
+      <div className="space-y-1">
+        {p.recent.map((r) => (
+          <div key={r.id} className="flex items-center justify-between text-sm px-2 py-1.5 rounded" style={{ background: "var(--paper)" }}>
+            <span>
+              {r.winner ? `${r.winner} won` : "Race"}
+              <span style={{ color: "var(--muted)" }}> · {shortDate(r.date)}</span>
+            </span>
+            <span className="font-mono text-xs font-semibold" style={{ color: r.net >= 0 ? "var(--green)" : "var(--red)" }}>
+              {money(r.net)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 export function HistoryTab({ historyIndex, setHistoryIndex, activeSessionId }) {
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [standingsScope, setStandingsScope] = useState(activeSessionId ? "session" : "all");
   const [backupMsg, setBackupMsg] = useState(null); // { ok, text }, see BackupCard
+  // Which races the history shows, and whose page is open ({ kind, name } | null).
+  const [filter, setFilter] = useState("all");
+  const [page, setPage] = useState(null);
 
   useEffect(() => {
     (async () => {
@@ -323,6 +461,19 @@ export function HistoryTab({ historyIndex, setHistoryIndex, activeSessionId }) {
   });
   const standingsList = Object.entries(standings).sort((a, b) => b[1] - a[1]);
 
+  const filterOptions = [
+    ["all", "All"],
+    ...(activeSessionId ? [["session", "This game"]] : []),
+    ["mild", BOARD_NAMES.mild],
+    ["wild", BOARD_NAMES.wild],
+  ];
+  const shown = filterRaces(records, filter, activeSessionId);
+  const unknownBoards = racesWithoutBoard(records);
+  const pickFilter = (id) => {
+    setFilter(id);
+    setPage(null);
+  };
+
   return (
     <div>
       {standingsList.length > 0 && (
@@ -377,12 +528,38 @@ export function HistoryTab({ historyIndex, setHistoryIndex, activeSessionId }) {
           </div>
         </Card>
       )}
-      <CareerStatsCard records={records} />
-      {records.map((r) => (
+      <Card>
+        <SectionTitle icon={Clock}>Race history</SectionTitle>
+        <FilterChips options={filterOptions} value={filter} onChange={pickFilter} />
+        <p className="text-xs mt-1" style={{ color: "var(--muted)" }}>
+          {shown.length} race{shown.length === 1 ? "" : "s"}
+          {(filter === "mild" || filter === "wild") && unknownBoards > 0
+            ? ` · ${unknownBoards} older race${unknownBoards === 1 ? "" : "s"} didn't record the board`
+            : ""}
+        </p>
+      </Card>
+      {page && page.kind === "racer" && <RacerPage records={shown} name={page.name} onBack={() => setPage(null)} />}
+      {page && page.kind === "bettor" && <BettorPage records={shown} name={page.name} onBack={() => setPage(null)} />}
+      {!page && shown.length > 0 && (
+        <CareerStatsCard
+          records={shown}
+          onPickRacer={(name) => setPage({ kind: "racer", name })}
+          onPickBettor={(name) => setPage({ kind: "bettor", name })}
+        />
+      )}
+      {!page && shown.length === 0 && (
+        <Card>
+          <p className="text-sm text-center py-4" style={{ color: "var(--muted)" }}>
+            No saved races match this filter.
+          </p>
+        </Card>
+      )}
+      {!page && shown.map((r) => (
         <Card key={r.id}>
           <div className="flex items-center justify-between mb-1">
             <span className="font-display font-bold text-base">{r.winner}</span>
             <span className="font-mono text-xs" style={{ color: "var(--muted)" }}>
+              {r.board ? `${BOARD_NAMES[r.board]} · ` : ""}
               {new Date(r.date).toLocaleDateString()}
             </span>
           </div>
