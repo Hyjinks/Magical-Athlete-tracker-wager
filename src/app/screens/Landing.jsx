@@ -44,8 +44,13 @@ export function LandingHero({ ready = true, skipFlag = false }) {
   }, [ready, skipFlag, phase]);
   const play = phase === "play";
   const base = play ? 1.6 : 0;
+  // The flag ends parked off to the right of the title (invisible). Left in
+  // the page, it made the page wider than the phone, and Chrome on Android
+  // zoomed out to fit. So the hero clips sideways, and the flag is removed
+  // once its sweep has finished.
+  const [flagDone, setFlagDone] = useState(-1); // replayN whose flag has finished
   return (
-    <div className="pt-2 pb-4 text-center">
+    <div className="pt-2 pb-4 text-center" style={{ overflowX: "clip" }}>
       <div className="flex items-center justify-center gap-2 mb-2">
         <Sparkles size={16} color="var(--yellow)" />
         <span className="font-mono text-xs tracking-widest uppercase" style={{ color: "var(--yellow)" }}>
@@ -66,7 +71,14 @@ export function LandingHero({ ready = true, skipFlag = false }) {
           >
             <BounceText text="Magical Athlete" base={base} />
           </span>
-          {play && <span key={`f${replayN}`} className="ma-flag" aria-hidden="true" />}
+          {play && flagDone !== replayN && (
+            <span
+              key={`f${replayN}`}
+              className="ma-flag"
+              aria-hidden="true"
+              onAnimationEnd={() => setFlagDone(replayN)}
+            />
+          )}
         </h1>
       </LogoSparkles>
       <p className="font-mono text-xs mt-3 lp-rise" style={{ color: "var(--onBg)", animationDelay: "0.35s" }}>
