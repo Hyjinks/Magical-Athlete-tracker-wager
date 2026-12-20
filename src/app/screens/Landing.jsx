@@ -4,6 +4,7 @@ import { buzz, prefersReducedMotion } from "../lib/device.js";
 import { loadSpectatorSession } from "../lib/spectator.js";
 import { BounceText, LogoSparkles } from "../ui/chrome.jsx";
 import { pressHandlers, tiltHandlers, useRipples } from "../ui/common.jsx";
+import { loadRace } from "../services/storage.js";
 
 // First thing anyone sees. Replaces <Header> while no role is picked yet.
 // A first-time visitor gets the finish-line flag wipe on the title once per
@@ -266,15 +267,8 @@ export function ModeChooser({ onHost, onJoin, historyIndex = [], resume = null, 
     }
     let cancelled = false;
     (async () => {
-      try {
-        const r = await window.storage.get(`race:${newestId}`, false);
-        if (!cancelled && r) {
-          const rec = JSON.parse(r.value);
-          setLastRace({ winner: rec.winner, date: rec.date });
-        }
-      } catch (e) {
-        // no line shown
-      }
+      const rec = await loadRace(newestId);
+      if (!cancelled && rec) setLastRace({ winner: rec.winner, date: rec.date });
     })();
     return () => {
       cancelled = true;

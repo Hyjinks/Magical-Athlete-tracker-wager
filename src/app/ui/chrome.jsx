@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Flag, Sparkles } from "lucide-react";
 import { THEMES } from "../lib/themes.js";
 import { Card, SectionTitle } from "./layout.jsx";
+import { KEYS, loadJSON, saveJSON } from "../services/storage.js";
 
 // Staggered arrival for the screen shown right after picking a role. The class
 // is dropped after the animation so tab switches later on never re-animate.
@@ -23,19 +24,14 @@ export function useOnboarding() {
 
   useEffect(() => {
     (async () => {
-      try {
-        const r = await window.storage.get("onboarding-seen", false);
-        setSeen(r ? JSON.parse(r.value) : {});
-      } catch (e) {
-        setSeen({});
-      }
+      setSeen((await loadJSON(KEYS.onboarding, null)) || {});
     })();
   }, []);
 
   const dismiss = (id) => {
     setSeen((prev) => {
       const next = { ...(prev || {}), [id]: true };
-      window.storage.set("onboarding-seen", JSON.stringify(next), false).catch(() => {});
+      saveJSON(KEYS.onboarding, next).catch(() => {});
       return next;
     });
   };

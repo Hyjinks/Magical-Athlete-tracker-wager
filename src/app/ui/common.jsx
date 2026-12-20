@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import qrcode from "qrcode-generator";
 import { buildJoinLink, buzz, canBuildJoinLink, copyText, prefersReducedMotion } from "../lib/device.js";
+import { KEYS, loadHistoryIndex, loadJSON, loadSession, saveJSON } from "../services/storage.js";
 
 // Click/touch ripple: returns [elements, onPointerDown]. Render `elements`
 // inside an overflow-hidden, position:absolute layer; each ripple removes
@@ -61,12 +62,8 @@ export function usePersistentFlag(key, initial) {
   useEffect(() => {
     let off = false;
     (async () => {
-      try {
-        const r = await window.storage.get(key, false);
-        if (!off && r) setValue(JSON.parse(r.value));
-      } catch (e) {
-        // keep the default
-      }
+      const saved = await loadJSON(key, undefined);
+      if (!off && saved !== undefined) setValue(saved);
     })();
     return () => {
       off = true;
@@ -74,7 +71,7 @@ export function usePersistentFlag(key, initial) {
   }, [key]);
   const set = (v) => {
     setValue(v);
-    window.storage.set(key, JSON.stringify(v), false).catch(() => {});
+    saveJSON(key, v).catch(() => {});
   };
   return [value, set];
 }
@@ -194,30 +191,10 @@ export function useStorage() {
 
   useEffect(() => {
     (async () => {
-      try {
-        const s = await window.storage.get("app-session", false);
-        setSavedSession(s ? JSON.parse(s.value) : null);
-      } catch (e) {
-        setSavedSession(null);
-      }
-      try {
-        const r = await window.storage.get("roster", false);
-        setRoster(r ? JSON.parse(r.value) : null);
-      } catch (e) {
-        setRoster(null);
-      }
-      try {
-        const b = await window.storage.get("bettor-roster", false);
-        setBettorRoster(b ? JSON.parse(b.value) : null);
-      } catch (e) {
-        setBettorRoster(null);
-      }
-      try {
-        const h = await window.storage.get("history-index", false);
-        setHistoryIndex(h ? JSON.parse(h.value) : []);
-      } catch (e) {
-        setHistoryIndex([]);
-      }
+      setSavedSession(await loadSession());
+      setRoster(await loadJSON(KEYS.roster, null));
+      setBettorRoster(await loadJSON(KEYS.bettorRoster, null));
+      setHistoryIndex(await loadHistoryIndex());
       setReady(true);
     })();
   }, []);

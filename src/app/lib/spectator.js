@@ -1,4 +1,5 @@
 import { uid } from "./racers.js";
+import { KEYS, loadJSON, loadText, saveText } from "../services/storage.js";
 
 // A spectator's phone remembers which game it joined (so a reload or reopening
 // goes straight back in) and its bets on the current race (so they aren't
@@ -15,27 +16,18 @@ export const SYNC_TROUBLE_MS = 12000;
 // window.__MA_SPECTATOR_ID__ to play two phones in one browser.)
 export async function spectatorPhoneId() {
   if (typeof window !== "undefined" && window.__MA_SPECTATOR_ID__) return String(window.__MA_SPECTATOR_ID__);
-  try {
-    const res = await window.storage.get("spectator-id", false);
-    if (res && /^[A-Za-z0-9]{1,40}$/.test(res.value)) return res.value;
-  } catch (e) {
-    // make a new one
-  }
+  const saved = await loadText(KEYS.spectatorId, null);
+  if (saved && /^[A-Za-z0-9]{1,40}$/.test(saved)) return saved;
   const id = uid();
-  window.storage.set("spectator-id", id, false).catch(() => {});
+  saveText(KEYS.spectatorId, id).catch(() => {});
   return id;
 }
 
 export async function loadSpectatorSession() {
-  try {
-    const res = await window.storage.get(SPECTATOR_SESSION_KEY, false);
-    const s = res ? JSON.parse(res.value) : null;
-    if (!s || !/^\d{4}$/.test(s.pin) || typeof s.token !== "string" || typeof s.name !== "string") return null;
-    if (!(Date.now() - (s.savedAt || 0) < SPECTATOR_RESUME_MS)) return null;
-    return s;
-  } catch (e) {
-    return null;
-  }
+  const s = await loadJSON(SPECTATOR_SESSION_KEY, null);
+  if (!s || !/^\d{4}$/.test(s.pin) || typeof s.token !== "string" || typeof s.name !== "string") return null;
+  if (!(Date.now() - (s.savedAt || 0) < SPECTATOR_RESUME_MS)) return null;
+  return s;
 }
 
 // What's stored for a bet. Always the same for the same bet, so sending it

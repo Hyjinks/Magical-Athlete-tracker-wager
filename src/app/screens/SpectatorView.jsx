@@ -6,6 +6,7 @@ import { uid } from "../lib/racers.js";
 import { MAX_BET, SPECTATOR_BETS_KEY, SPECTATOR_SESSION_KEY, SYNC_TROUBLE_MS, betValue, loadSpectatorSession, nameKey, spectatorPhoneId } from "../lib/spectator.js";
 import { OnboardingBanner, useOnboarding } from "../ui/chrome.jsx";
 import { Card, SectionTitle } from "../ui/layout.jsx";
+import { KEYS, loadJSON, loadText, removeKey, saveJSON, saveText } from "../services/storage.js";
 
 // A numbered heading for one step of placing a bet.
 function SpecStep({ n, children }) {
@@ -97,21 +98,15 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
         // can't tell yet — the host checks again when a bet arrives
       }
       let restored = null;
-      try {
-        const r = await window.storage.get(SPECTATOR_BETS_KEY, false);
-        const saved = r ? JSON.parse(r.value) : null;
-        if (saved && saved.token === s.token && Array.isArray(saved.bets)) restored = saved;
-      } catch (e) {
-        // nothing saved, or unreadable — start with no bets
-      }
+      // nothing saved, or unreadable — start with no bets
+      const saved = await loadJSON(SPECTATOR_BETS_KEY, null);
+      if (saved && saved.token === s.token && Array.isArray(saved.bets)) restored = saved;
       restoredBetsRef.current = restored;
       setToken(s.token);
       setJoinedPin(pin);
       setSpectatorName(name);
-      window.storage.set("spectator-name", name, false).catch(() => {});
-      window.storage
-        .set(SPECTATOR_SESSION_KEY, JSON.stringify({ pin, token: s.token, name, savedAt: Date.now() }), false)
-        .catch(() => {});
+      saveText(KEYS.spectatorName, name).catch(() => {});
+      saveJSON(SPECTATOR_SESSION_KEY, { pin, token: s.token, name, savedAt: Date.now() }).catch(() => {});
       setJoined(true);
       return true;
     } catch (e) {
@@ -132,12 +127,8 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
         setNameInput(saved.name);
         await enterGame(saved.pin, saved.name, { quiet: true });
       } else {
-        try {
-          const res = await window.storage.get("spectator-name", false);
-          if (!cancelled && res && res.value) setNameInput((cur) => cur || String(res.value).slice(0, 40));
-        } catch (e) {
-          // type it again
-        }
+        const savedName = await loadText(KEYS.spectatorName, null); // null: type it again
+        if (!cancelled && savedName) setNameInput((cur) => cur || String(savedName).slice(0, 40));
       }
       if (!cancelled) setRejoining(false);
     })();
@@ -163,8 +154,8 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
 
   // Leaving on purpose forgets the game, so the next visit starts fresh.
   const leave = () => {
-    window.storage.delete(SPECTATOR_SESSION_KEY, false).catch(() => {});
-    window.storage.delete(SPECTATOR_BETS_KEY, false).catch(() => {});
+    removeKey(SPECTATOR_SESSION_KEY).catch(() => {});
+    removeKey(SPECTATOR_BETS_KEY).catch(() => {});
     onLeave();
   };
 
@@ -221,9 +212,7 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
   // Keep this race's bets on the phone, so a reload brings them back.
   useEffect(() => {
     if (!joined || !token || !lastRaceIdRef.current) return;
-    window.storage
-      .set(SPECTATOR_BETS_KEY, JSON.stringify({ token, raceId: lastRaceIdRef.current, bets: myBets }), false)
-      .catch(() => {});
+    saveJSON(SPECTATOR_BETS_KEY, { token, raceId: lastRaceIdRef.current, bets: myBets }).catch(() => {});
   }, [joined, token, myBets]);
 
   const betKey = (b) => `bet:${token}:${b.raceId}:${b.id}`;
@@ -319,8 +308,8 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
 
   // Back to the join form, code kept, to pick a name nobody else has.
   const changeName = () => {
-    window.storage.delete(SPECTATOR_SESSION_KEY, false).catch(() => {});
-    window.storage.delete(SPECTATOR_BETS_KEY, false).catch(() => {});
+    removeKey(SPECTATOR_SESSION_KEY).catch(() => {});
+    removeKey(SPECTATOR_BETS_KEY).catch(() => {});
     lastRaceIdRef.current = null;
     snapshotRef.current = null;
     restoredBetsRef.current = null;
