@@ -184,7 +184,7 @@ npm run check
 ## Layout
 
 ```
-magical-athlete-tracker.jsx   the app's root component, App() (state, race logic, tabs)
+magical-athlete-tracker.jsx   the app's root component, App() (state, setup, scoring, tabs)
 src/app/lib/                  no UI: racers.js (names, colours), game.js (dice, odds,
                               payouts, career stats), themes.js, tracks.js (boards,
                               Wild Wilds spaces), device.js (wake lock, buzz, join
@@ -197,7 +197,11 @@ src/app/tabs/                 one file per host tab: SetupTab, DraftAssistant,
                               DiceTab, HistoryTab (+ backups)
 src/app/screens/              Landing (hero, intro tour, mode chooser),
                               SpectatorView, GameComplete
-src/app/services/storage.js   everything saved on this phone; versioned records
+src/app/services/             back-end modules, no UI:
+                              storage.js (everything saved on this phone; versioned
+                              records), sync.js (shared keys: join codes, race
+                              snapshot, bets), useRace.js (race state + moves, turns,
+                              Undo, track-space prompts — a hook App() calls)
 scripts/build-artifact.mjs    the only way to build the artifact → dist/magical-athlete.html
 scripts/artifact/entry.jsx    artifact entry: mounts the app
 index.html, src/main.jsx      web app entry (Vite) → dist-web/
@@ -224,6 +228,7 @@ archive/                      old versions, reference only (not built or linted)
   several spectators at once, and a 3-4 phone practice run are still to do. The host's
   join screen shows a QR code (library `qrcode-generator`; only when the page has a
   shareable http(s) address). Not yet scanned with a real phone camera.
-- `App()` is ~1,890 lines and still one component (Dec 2026). Next step of the
-  split: move race state and its handlers (moves, undo, turns, effects) into a
-  hook, so expansion rules (eliminated racers, cancelled races) land in one place.
+- Race state and its handlers (moves, Undo, turns, effects) are in the `useRace`
+  hook (Dec 2026), so expansion rules (eliminated racers, cancelled races) belong
+  there. `App()` is ~1,600 lines and still owns race setup/reset, scoring,
+  betting and the spectator snapshot.

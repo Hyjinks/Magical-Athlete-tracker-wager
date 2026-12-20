@@ -7,6 +7,7 @@ import { MAX_BET, SPECTATOR_BETS_KEY, SPECTATOR_SESSION_KEY, SYNC_TROUBLE_MS, be
 import { OnboardingBanner, useOnboarding } from "../ui/chrome.jsx";
 import { Card, SectionTitle } from "../ui/layout.jsx";
 import { KEYS, loadJSON, loadText, removeKey, saveJSON, saveText } from "../services/storage.js";
+import { betKey, getShared, joinKey, raceSnapshotKey, setShared } from "../services/sync.js";
 
 // A numbered heading for one step of placing a bet.
 function SpecStep({ n, children }) {
@@ -74,7 +75,7 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
       return false;
     };
     try {
-      const res = await window.storage.get(`join:${pin}`, true);
+      const res = await getShared(joinKey(pin));
       if (!res) {
         setCodeFromLink(false); // show the code field so it can be corrected
         return fail("There's no game with that code. Double-check it with the host.");
@@ -86,7 +87,7 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
       if (!phoneIdRef.current) phoneIdRef.current = await spectatorPhoneId();
       // Is this name already another phone's in this game?
       try {
-        const r = await window.storage.get(`race:${s.token}`, true);
+        const r = await getShared(raceSnapshotKey(s.token));
         const taken = r ? (JSON.parse(r.value) || {}).takenNames : null;
         const owner = taken && taken[nameKey(name)];
         if (owner && owner !== phoneIdRef.current) {
@@ -164,7 +165,7 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
     let cancelled = false;
     const poll = async () => {
       try {
-        const res = await window.storage.get(`race:${token}`, true);
+        const res = await getShared(raceSnapshotKey(token));
         if (!cancelled && res) {
           const snap = JSON.parse(res.value);
           if (lastRaceIdRef.current && snap.raceId !== lastRaceIdRef.current) {
@@ -192,7 +193,7 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
         if (!cancelled && Date.now() - lastOkRef.current > SYNC_TROUBLE_MS) setOffline(true);
       }
       try {
-        const s = await window.storage.get(`join:${joinedPin}`, true);
+        const s = await getShared(joinKey(joinedPin));
         if (!cancelled) {
           const parsed = s ? JSON.parse(s.value) : null;
           setSessionActive(!!parsed && !!parsed.active && parsed.token === token);
@@ -215,7 +216,7 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
     saveJSON(SPECTATOR_BETS_KEY, { token, raceId: lastRaceIdRef.current, bets: myBets }).catch(() => {});
   }, [joined, token, myBets]);
 
-  const betKey = (b) => `bet:${token}:${b.raceId}:${b.id}`;
+  const myBetKey = (b) => betKey(token, b.raceId, b.id);
   const markBet = (id, patch) => setMyBets((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
 
   // Saves a bet under its own id. Sending the same bet again overwrites it,
@@ -225,7 +226,7 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
     if (sendingRef.current.has(b.id)) return "retry";
     sendingRef.current.add(b.id);
     try {
-      await window.storage.set(betKey(b), betValue(b), true);
+      await setShared(myBetKey(b), betValue(b));
       markBet(b.id, { state: "placed" });
       return "placed";
     } catch (e) {
@@ -253,7 +254,7 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
         // The slow save may have landed after all. `pending` means it's only
         // queued on this phone, not stored yet.
         try {
-          const r = await window.storage.get(betKey(b), true);
+          const r = await getShared(myBetKey(b));
           if (r && !r.pending) {
             markBet(b.id, { state: "placed" });
             continue;
@@ -286,7 +287,7 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
         if (b.state !== "placed" || b.raceId !== snap.raceId) continue;
         let r;
         try {
-          r = await window.storage.get(betKey(b), true);
+          r = await getShared(myBetKey(b));
         } catch (e) {
           continue;
         }
