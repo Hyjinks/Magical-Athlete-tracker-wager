@@ -68,4 +68,19 @@ export const rosterFor = (owned) => ({ owned: normalizeOwnedSets(owned), pool: r
 export const RosterContext = React.createContext(rosterFor(DEFAULT_OWNED_SETS));
 export const useRoster = () => React.useContext(RosterContext);
 
-export const uid = () => Math.random().toString(36).slice(2, 10);
+// Ids for racers, bets, races and the spectator session token. Random from the
+// phone's secure generator where there is one (every browser the app runs in):
+// the session token is what keeps one game's bets apart from another's.
+const ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
+export const uid = (length = 12) => {
+  const out = [];
+  const c = typeof crypto !== "undefined" && crypto.getRandomValues ? crypto : null;
+  const bytes = c ? c.getRandomValues(new Uint8Array(length)) : null;
+  for (let i = 0; i < length; i++) {
+    // 252 = 7 × 36, so taking bytes below it keeps every character equally likely.
+    let b = bytes ? bytes[i] : Math.floor(Math.random() * 252);
+    while (b >= 252) b = c.getRandomValues(new Uint8Array(1))[0];
+    out.push(ID_CHARS[b % 36]);
+  }
+  return out.join("");
+};

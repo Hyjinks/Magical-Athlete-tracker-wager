@@ -58,8 +58,12 @@ export function spectatorBetProblem(bet, names, { open = true, odds = null } = {
   if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0 || amount > MAX_BET) return "invalid";
   if (bet.betType != null && bet.betType !== "win" && bet.betType !== "place") return "invalid";
   if (odds && !odds[bet.racerId]) return "invalid";
+  // Every spectator's phone sends its id. A bet without one didn't come from
+  // the app (host-typed bets never pass through here), so it can't claim a
+  // name — otherwise anyone could bet as someone else (#5).
+  if (typeof bet.bettorId !== "string" || !bet.bettorId) return "name";
   const owner = names[nameKey(bet.bettorName)];
-  if (bet.bettorId && owner && owner !== bet.bettorId) return "name";
+  if (owner && owner !== bet.bettorId) return "name";
   return null;
 }
 

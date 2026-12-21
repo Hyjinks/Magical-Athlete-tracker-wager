@@ -131,6 +131,19 @@ npm run check
   an expansion), add a step to the end of its list — additive only, safe to run
   twice — plus a fixture test in `tests/logic.test.mjs`. Shared keys are not
   versioned there (the rules check their exact JSON).
+- **Crash screen.** `App` wraps everything in `ErrorBoundary` (`src/app/ui/ErrorBoundary.jsx`):
+  a crash shows Try again / Reload / "Set this game aside" (moves `app-session` to
+  `app-session-set-aside` via `setAsideSession()` and reloads, so a saved game that
+  crashes the app can't trap it). The autosave also writes immediately when the
+  page is hidden (`pendingSessionRef`), not only after its 700ms debounce.
+- **Stale Firebase chunk (web app).** `src/main.jsx` reloads once (guarded by
+  `sessionStorage` `ma:chunk-reload-at`, 60s) on `vite:preloadError`, so a page left
+  open across a deploy doesn't fail forever when spectator betting starts.
+- **Spectator bets must carry `bettorId`** (`spectatorBetProblem` returns "name"
+  otherwise). The host only marks a shared bet as seen once it fetched it, found it
+  gone, or found it unreadable — a failed fetch is retried next poll.
+- **Ids** (`uid()`) are 12 chars from `crypto.getRandomValues` (session tokens
+  included); the rules accept up to 40.
 - **Backups.** Saved games (`history-index`, `race:<id>`), rosters and house
   rules can be backed up to a file and restored from the History tab
   (`buildBackup` / `planRestore`). A new personal key worth keeping across
@@ -222,6 +235,13 @@ archive/                      old versions, reference only (not built or linted)
 ```
 
 ## Known issues (October 2026 review)
+
+- Dec 2026 audit, still open: any signed-in phone can *list* the whole `shared`
+  collection (`allow read`), so all games' bets and bettor names can be read;
+  App Check isn't switched on; the Firestore TTL policy on `expiresAt` is
+  unverified. Proper fix: bets as a subcollection under their race doc (list only
+  with the token), plus App Check — needs `npm run test:rules` on a machine with
+  Java (the emulator download is blocked in cloud sessions).
 
 - Undo across turns/skips and the spectator track + tripped view are done (Oct 2026).
 - Spectators on other phones: Firestore is wired up (web app only). A host-phone plus

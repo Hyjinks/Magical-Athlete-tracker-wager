@@ -23,4 +23,28 @@ const shared =
 
 window.storage = combineStorage(personal, shared);
 
+// Firebase is downloaded only when spectator betting first starts. If an update
+// was deployed while this page was open, the old copy of that file is gone, so
+// the download fails ("check your connection", forever). Reload once to pick
+// up the new version instead (#2). The game in progress is saved as you play
+// and when the page is hidden, so "Continue your game" brings it back.
+const CHUNK_RELOAD_KEY = "ma:chunk-reload-at";
+window.addEventListener("vite:preloadError", (event) => {
+  if (navigator.onLine === false) return; // genuinely offline: let it fail and retry later
+  let last = 0;
+  try {
+    last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
+  } catch {
+    // sessionStorage blocked — fall through, one reload is still safe
+  }
+  if (Date.now() - last < 60000) return; // just reloaded for this: don't loop
+  try {
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()));
+  } catch {
+    // ignore
+  }
+  event.preventDefault();
+  window.location.reload();
+});
+
 createRoot(document.getElementById("root")).render(<App />);

@@ -29,6 +29,7 @@ rmSync(dir, { recursive: true, force: true });
 
 const { betPayout, placeOddsFor, nameKey, spectatorBetProblem, betValue, MAX_BET, planRestore, BACKUP_FORMAT } = app;
 const { RACERS, RACER_SETS, normalizeOwnedSets, racerPool, suggestRacers } = app;
+const { uid, setAsideSession, KEYS } = app;
 
 test("place odds sit between 1x and the win odds", () => {
   assert.equal(placeOddsFor(0), 0);
@@ -75,8 +76,11 @@ test("a spectator's bet under another phone's name is turned down", () => {
   assert.equal(spectatorBetProblem(b("mary", "phone1"), names), null);
   assert.equal(spectatorBetProblem(b("MARY ", "phone2"), names), "name");
   assert.equal(spectatorBetProblem(b("Mary B", "phone2"), names), null);
-  // Bets with no phone id (typed on the host, or an older app) aren't checked.
-  assert.equal(spectatorBetProblem(b("Mary", undefined), names), null);
+  // A bet with no phone id didn't come from a spectator's app: turned down,
+  // even under a free name. (Host-typed bets never go through this check.)
+  assert.equal(spectatorBetProblem(b("Mary", undefined), names), "name");
+  assert.equal(spectatorBetProblem(b("Nobody yet", undefined), names), "name");
+  assert.equal(spectatorBetProblem(b("Nobody yet", ""), names), "name");
 });
 
 test("a bet is always stored the same way, so a retry is an exact overwrite", () => {
@@ -315,4 +319,31 @@ test("the racer pool only offers owned sets' racers", () => {
   const names = racerPool(["base"], racers).map((r) => r.name);
   assert.deepEqual(suggestRacers("test", undefined, 4, names).matches, []);
   assert.deepEqual(suggestRacers("alc", undefined, 4, names).matches, ["Alchemist"]);
+});
+
+// ---- Audit fixes (Dec 2026) -------------------------------------------------
+
+test("ids are 12 random letters/digits, as the Firestore rules expect", () => {
+  const seen = new Set();
+  for (let i = 0; i < 5000; i++) {
+    const id = uid();
+    assert.match(id, /^[a-z0-9]{12}$/);
+    seen.add(id);
+  }
+  assert.equal(seen.size, 5000);
+});
+
+test("setting a game aside keeps a copy and clears the game in progress", async () => {
+  const store = new Map([[KEYS.session, '{"mode":"host","racers":[null]}']]);
+  globalThis.window = {
+    storage: {
+      get: async (k) => (store.has(k) ? { key: k, value: store.get(k) } : null),
+      set: async (k, v) => void store.set(k, v),
+      delete: async (k) => void store.delete(k),
+    },
+  };
+  await setAsideSession();
+  assert.equal(store.has(KEYS.session), false);
+  assert.equal(store.get(KEYS.sessionSetAside), '{"mode":"host","racers":[null]}');
+  delete globalThis.window;
 });

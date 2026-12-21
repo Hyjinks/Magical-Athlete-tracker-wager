@@ -30,6 +30,9 @@ export const KEYS = {
   onboarding: "onboarding-seen",
   spectatorId: "spectator-id",
   spectatorName: "spectator-name",
+  // Where "Set this game aside" (the crash screen) moves the game in
+  // progress, so a game that keeps crashing the app can't trap it on reload.
+  sessionSetAside: "app-session-set-aside",
 };
 
 export const raceKey = (id) => `race:${id}`;
@@ -147,6 +150,14 @@ export async function loadSession() {
 export const serializeSession = (snapshot) =>
   JSON.stringify({ ...snapshot, v: SCHEMA_VERSIONS.session });
 export const saveSessionText = (serialized) => saveText(KEYS.session, serialized);
+
+// Crash recovery: keep a copy of the game in progress under another key, then
+// remove it, so the app opens fresh. Nothing is deleted for good.
+export async function setAsideSession() {
+  const text = await loadText(KEYS.session, null);
+  if (text != null) await saveText(KEYS.sessionSetAside, text);
+  await removeKey(KEYS.session);
+}
 
 export async function loadHouseRules() {
   const h = await loadJSON(KEYS.houseRules, null);

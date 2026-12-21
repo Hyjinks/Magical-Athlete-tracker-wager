@@ -43,18 +43,28 @@ import {
   raceSnapshotKey,
   setShared,
 } from "./src/app/services/sync.js";
+import { ErrorBoundary } from "./src/app/ui/ErrorBoundary.jsx";
 import { TAB_BAR_SPACE, TabBar } from "./src/app/ui/layout.jsx";
 
 // Kept public from this file: tests/logic.test.mjs imports these from here.
-export { RACER_SETS, DEFAULT_OWNED_SETS, RACERS, normalizeOwnedSets, racerPool } from "./src/app/lib/racers.js";
+export { RACER_SETS, DEFAULT_OWNED_SETS, RACERS, normalizeOwnedSets, racerPool, uid } from "./src/app/lib/racers.js";
 export { placeOddsFor, betPayout } from "./src/app/lib/game.js";
 export { betValue, nameKey, MAX_BET, spectatorBetProblem, LATE_BET_GRACE_MS } from "./src/app/lib/spectator.js";
 export { suggestRacers } from "./src/app/ui/RacerPicker.jsx";
 export { BACKUP_FORMAT, planRestore } from "./src/app/tabs/HistoryTab.jsx";
 export { filterRaces, racerProfile, bettorProfile, racesWithoutBoard } from "./src/app/lib/history.js";
-export { SCHEMA_VERSIONS, upgrade, loadRace, saveRace, loadSession, serializeSession, loadHouseRules, saveHouseRules } from "./src/app/services/storage.js";
+export { SCHEMA_VERSIONS, upgrade, loadRace, saveRace, loadSession, serializeSession, loadHouseRules, saveHouseRules, setAsideSession, KEYS } from "./src/app/services/storage.js";
 
+// A crash anywhere shows a recovery screen instead of a blank page (#1).
 export default function App() {
+  return (
+    <ErrorBoundary>
+      <MagicalAthlete />
+    </ErrorBoundary>
+  );
+}
+
+function MagicalAthlete() {
   const { ready, roster, bettorRoster, historyIndex, setHistoryIndex, savedSession } = useStorage();
   const { seen: onboardingSeen, dismiss: dismissOnboarding, loaded: onboardingLoaded } = useOnboarding();
   const [showHelp, setShowHelp] = useState(false);
@@ -373,6 +383,7 @@ export default function App() {
   // fail silently.
   const lastSnapshotRef = useRef("");
   const sessionWriteTimerRef = useRef(null);
+  const pendingSessionRef = useRef(null); // snapshot waiting for its debounced write
   useEffect(() => {
     if (!hydratedRef.current || mode !== "host") return;
     const snapshot = {
@@ -412,10 +423,35 @@ export default function App() {
     if (serialized === lastSnapshotRef.current) return;
     lastSnapshotRef.current = serialized;
     clearTimeout(sessionWriteTimerRef.current);
+    pendingSessionRef.current = serialized;
     sessionWriteTimerRef.current = setTimeout(() => {
+      pendingSessionRef.current = null;
       saveSessionText(serialized).catch(() => {});
     }, 700);
   });
+
+  // A phone can lock, switch apps or close the tab inside that 700ms. Save
+  // the waiting snapshot straight away when the page is hidden, so the last
+  // move or bet isn't lost (#6).
+  useEffect(() => {
+    const flush = () => {
+      const text = pendingSessionRef.current;
+      if (text == null) return;
+      pendingSessionRef.current = null;
+      clearTimeout(sessionWriteTimerRef.current);
+      saveSessionText(text).catch(() => {});
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
 
   // load saved roster once on ready — only when no session snapshot is
   // being restored (the snapshot's racers are authoritative).
@@ -951,13 +987,26 @@ export default function App() {
         const fetched = [];
         const names = { ...spectatorNamesRef.current };
         let namesChanged = false;
+        // Keys dealt with this round. A bet that couldn't be fetched (patchy
+        // signal) stays unknown and is tried again on the next check, instead
+        // of being skipped for good while the spectator's phone says "placed"
+        // (#4). A bet that's gone or unreadable is done with.
+        const handled = [];
         for (const k of newKeys) {
-          let bet;
+          let res;
           try {
-            const res = await getShared(k);
+            res = await getShared(k);
+          } catch (e) {
+            continue; // couldn't reach it — retry next tick
+          }
+          // "Not there" while offline may just mean not downloaded yet: retry.
+          if (!res && (listRes.stale || navigator.onLine === false)) continue;
+          handled.push(k);
+          let bet = null;
+          try {
             if (res) bet = JSON.parse(res.value);
           } catch (e) {
-            // skip a bad record
+            // a damaged record — nothing to count
           }
           if (!bet) continue;
           // Already in this race's pool (the host reloaded): keep it.
@@ -980,7 +1029,7 @@ export default function App() {
           }
           fetched.push(bet);
         }
-        newKeys.forEach((k) => knownBetKeysRef.current.add(k));
+        handled.forEach((k) => knownBetKeysRef.current.add(k));
         if (namesChanged && !cancelled) {
           spectatorNamesRef.current = names;
           setSpectatorNames(names);
