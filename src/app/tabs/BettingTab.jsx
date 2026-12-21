@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Clock, Coins, Plus, RotateCcw, Save, Trophy, Users, X } from "lucide-react";
-import { placeOddsFor } from "../lib/game.js";
+import { parseStake, placeOddsFor } from "../lib/game.js";
+import { MAX_BET } from "../lib/spectator.js";
 import { OnboardingBanner } from "../ui/chrome.jsx";
 import { JoinShare } from "../ui/common.jsx";
 import { Card, Confetti, ConfirmButton, SectionTitle } from "../ui/layout.jsx";
@@ -760,9 +761,14 @@ export function BettingTab(props) {
             />
           </div>
 
+          {betAmount !== "" && parseStake(betAmount, MAX_BET) == null && (
+            <p className="text-xs mb-2" role="status" style={{ color: "var(--red)" }}>
+              Enter an amount above 0, up to {MAX_BET.toLocaleString()}.
+            </p>
+          )}
           <button
             onClick={placeBet}
-            disabled={!betBettor || !betRacer || !betAmount}
+            disabled={!betBettor || !betRacer || parseStake(betAmount, MAX_BET) == null}
             className="w-full py-3 rounded-lg text-sm font-bold disabled:opacity-40"
             style={{ background: "var(--red)", color: "var(--paper2)", border: "2.5px solid var(--ink)" }}
           >

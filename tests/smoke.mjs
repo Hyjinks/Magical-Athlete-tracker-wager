@@ -259,6 +259,76 @@ async function suite(target) {
   }
 
   // ---------------------------------------------------------------------------
+  console.log("\nEnding a race early: no guessed winners, ties asked, calling off");
+  {
+    const { ctx, page, errors } = await openApp();
+    await setUpRace(page, "mild");
+    const rowFor = async (name) =>
+      (await page.locator("button").evaluateAll((els) => els.map((el) => el.innerText.replace(/\s+/g, " ").trim()))).find(
+        (t) => new RegExp(name).test(t) && /\d+\/30/.test(t)
+      ) || "";
+    check(!(await hasButton(page, /End race/)), "before anyone moves there's no End race (nothing to settle)");
+    check(await hasButton(page, /Call off this race/), "Call off this race is offered");
+
+    // Hare and Banana both reach 4; Egg stays on Start.
+    await tap(page, /^\+4$/);
+    await tap(page, /^(✓ )?Next turn →/);
+    await tap(page, /^\+4$/);
+    await tap(page, /^(✓ )?Next turn →/);
+    await tap(page, /End race/, 300);
+    await tap(page, /End race|Tap again to end/, 500);
+    let text = await bodyText(page);
+    check(/Who takes 1st\?/.test(text), "a tie for 1st asks the host");
+    check(/Hare and Banana are level on space 4/.test(text), "the picker names the two level racers");
+    check(!(await hasButton(page, /^Egg$/)), "Egg (still on Start) isn't offered a place");
+    await tap(page, /^Back to the race$/, 300);
+    check(!/Who takes 1st/.test(await bodyText(page)), "Back to the race closes the picker, race still on");
+    check(await hasButton(page, /^(✓ )?Next turn →/), "…and the race carries on");
+    // A move while the question is open makes it stale: it closes.
+    await tap(page, /End race/, 300);
+    await tap(page, /End race|Tap again to end/, 500);
+    await tap(page, /^Undo:/, 500); // the hand-off to Egg: board unchanged, question stands
+    check(/Who takes 1st/.test(await bodyText(page)), "undoing a hand-off leaves the tie question open");
+    await tap(page, /^Undo:/, 500); // Banana's +4: the board changed
+    check(!/Who takes 1st/.test(await bodyText(page)), "undoing a move closes the now-stale tie question");
+    await tap(page, /^\+4$/);
+    await tap(page, /^(✓ )?Next turn →/);
+
+    await tap(page, /End race/, 300);
+    await tap(page, /End race|Tap again to end/, 500);
+    await tap(page, /^Banana$/, 600);
+    await tap(page, /^Track$/, 500);
+    check(/1st/.test(await rowFor("Banana")) && /2nd/.test(await rowFor("Hare")), "host's pick takes 1st, the other level racer 2nd");
+    check(!/1st|2nd/.test(await rowFor("Egg")), "Egg doesn't place");
+    check(errors.length === 0, `no errors${errors.length ? `: ${errors.join(" / ")}` : ""}`);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, errors } = await openApp();
+    await setUpRace(page, "mild");
+    await tap(page, /^\+3$/);
+    // Storage breaks mid-race: the host is told, and the save is retried.
+    await page.evaluate(() => {
+      const real = window.storage.set;
+      window.__restoreSet = () => (window.storage.set = real);
+      window.storage.set = (k, v, shared) => (shared ? real(k, v, shared) : Promise.reject(new Error("full")));
+    });
+    await tap(page, /^\+1$/, 1500);
+    check(/couldn't save the game just now/.test(await bodyText(page)), "a failed save warns the host");
+    await page.evaluate(() => window.__restoreSet());
+    await page.waitForTimeout(6000);
+    check(!/couldn't save the game just now/.test(await bodyText(page)), "the warning goes once a retry saves");
+    await tap(page, /Call off this race/, 300);
+    await tap(page, /Call off this race|Tap again: no result/, 600);
+    check(await hasButton(page, /^Lock roster/), "calling off goes back to setup (Lock roster shows again)");
+    await tap(page, /^Lock roster/, 800);
+    await tap(page, /^Got it$/).catch(() => {});
+    const pos = await positions(page);
+    check(pos.Hare === 0 && pos.Banana === 0 && pos.Egg === 0, "racing again after calling off starts everyone on Start");
+    check(errors.length === 0, `no errors${errors.length ? `: ${errors.join(" / ")}` : ""}`);
+    await ctx.close();
+  }
+
   console.log("\nWild Wilds race: track spaces, trip skip, undo");
   {
     const { ctx, page, errors } = await openApp();

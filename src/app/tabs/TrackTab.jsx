@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronRight, Clock, Minus, RotateCcw, Sparkles } from "lucide-react";
+import { ChevronRight, Clock, Minus, RotateCcw, Sparkles, X } from "lucide-react";
 import { buzz, prefersReducedMotion } from "../lib/device.js";
 import { OnboardingBanner } from "../ui/chrome.jsx";
 import { usePersistentFlag } from "../ui/common.jsx";
@@ -368,6 +368,10 @@ export function TrackTab({
   setPositionDirect,
   turnLog,
   endRaceNow,
+  cancelRace,
+  podiumTie,
+  pickPodium,
+  clearPodiumTie,
   finishOrder,
   resetRace,
   savedThisRace,
@@ -381,6 +385,9 @@ export function TrackTab({
   onboardingSeen = {},
   dismissOnboarding = () => {},
 }) {
+  // Nobody has left Start (and nobody crossed): there's no result to settle,
+  // so the only way out is calling the race off.
+  const anyoneMoved = finishOrder.length > 0 || racers.some((r) => r.position > 0);
   const [expandedId, setExpandedId] = useState(null);
   const isFinalRace = !!gameSession && gameSession.raceNumber >= gameSession.totalRaces;
 
@@ -647,14 +654,27 @@ export function TrackTab({
             {turnHasMoved ? "✓ Next turn →" : "Next turn →"}
           </button>
         )}
-        {status === "racing" && (
+        {status === "racing" && podiumTie && (
+          <PodiumTiePicker tie={podiumTie} racers={racers} onPick={pickPodium} onBack={clearPodiumTie} />
+        )}
+        {status === "racing" && !podiumTie && anyoneMoved && (
           <ConfirmButton
             onConfirm={endRaceNow}
             armedLabel="Tap again to end the race now"
-            className="w-full flex items-center justify-center gap-2 py-3.5 rounded-lg font-medium text-sm mb-4 shadow-lg"
+            className="w-full flex items-center justify-center gap-2 py-3.5 rounded-lg font-medium text-sm mb-2 shadow-lg"
             style={{ background: "var(--red)", color: "var(--paper2)", border: "3px solid var(--ink)", boxShadow: "5px 5px 0px var(--ink)" }}
           >
             <ChevronRight size={16} /> End race &amp; settle bets
+          </ConfirmButton>
+        )}
+        {status === "racing" && !podiumTie && (
+          <ConfirmButton
+            onConfirm={cancelRace}
+            armedLabel="Tap again: no result, back to setup"
+            className="w-full flex items-center justify-center gap-2 py-3 rounded-lg font-medium text-sm mb-4"
+            style={{ background: "var(--paper)", color: "var(--ink)", border: "2px solid var(--ink)" }}
+          >
+            <X size={16} /> Call off this race (no result)
           </ConfirmButton>
         )}
         {status === "finished" && !savedThisRace && (
@@ -699,6 +719,42 @@ export function TrackTab({
           </div>
         </Card>
       )}
+    </div>
+  );
+}
+
+// Ending early with racers level on a space that decides a place: the host
+// says who takes it (the rules have nothing for this, so the app won't guess).
+function PodiumTiePicker({ tie, racers, onPick, onBack }) {
+  const level = tie.ids.map((id) => racers.find((r) => r.id === id)).filter(Boolean);
+  const place = tie.place === 1 ? "1st" : "2nd";
+  return (
+    <div
+      role="dialog"
+      aria-label={`Who takes ${place}?`}
+      className="rounded-lg p-3 mb-4 shadow-lg"
+      style={{ background: "var(--paper2)", color: "var(--ink)", border: "3px solid var(--ink)", boxShadow: "5px 5px 0px var(--ink)" }}
+    >
+      <p className="font-bold text-base mb-1">Who takes {place}?</p>
+      <p className="text-sm mb-3" style={{ color: "var(--muted)" }}>
+        {level.map((r) => r.name).join(" and ")} are level on space {tie.position}. Pick who places {place}.
+      </p>
+      <div className="flex flex-wrap gap-2 mb-2">
+        {level.map((r) => (
+          <button
+            key={r.id}
+            onClick={() => onPick(r.id)}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-lg font-semibold text-sm"
+            style={{ background: "var(--paper)", border: "2px solid var(--ink)" }}
+          >
+            <span className="w-3 h-3 rounded-full inline-block" style={{ background: r.color }} />
+            {r.name}
+          </button>
+        ))}
+      </div>
+      <button onClick={onBack} className="text-sm underline py-2" style={{ color: "var(--ink)" }}>
+        Back to the race
+      </button>
     </div>
   );
 }

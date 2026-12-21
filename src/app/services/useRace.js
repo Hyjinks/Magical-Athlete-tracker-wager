@@ -142,9 +142,9 @@ export function useRace({ bronzeEnabled, setBronzePoints, onRaceReopened }) {
     );
     if (willFinish) {
       setFinishOrder(newFinishOrder);
-      if (racesJustEnded) {
-        setTimeout(() => setStatus("finished"), 0);
-      }
+      // Same update as the finish itself (React batches them), so there's no
+      // moment where the 2nd racer is across but the race still takes moves.
+      if (racesJustEnded) setStatus("finished");
     }
 
     // Stopping on a different space with an effect (Wild Wilds) raises a

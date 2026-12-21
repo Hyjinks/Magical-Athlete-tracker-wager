@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Clock, Coins, Flag, Plus, Trophy, WifiOff } from "lucide-react";
 import { useWakeLock } from "../lib/device.js";
-import { betPayout, placeOddsFor } from "../lib/game.js";
+import { betPayout, parseStake, placeOddsFor } from "../lib/game.js";
 import { uid } from "../lib/racers.js";
 import { MAX_BET, SPECTATOR_BETS_KEY, SPECTATOR_SESSION_KEY, SYNC_TROUBLE_MS, betValue, loadSpectatorSession, nameKey, spectatorPhoneId } from "../lib/spectator.js";
 import { OnboardingBanner, useOnboarding } from "../ui/chrome.jsx";
@@ -332,8 +332,10 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
   }, [hasSending]);
 
   const placeBet = async () => {
-    const amt = parseFloat(betAmount);
-    if (!betRacer || !amt || amt <= 0 || !snapshot || !snapshot.odds[betRacer]) return;
+    // Over-the-limit amounts get their own message below; anything that isn't
+    // a plain positive number ("12abc", "1e400") isn't a bet at all.
+    const amt = parseStake(betAmount, Infinity);
+    if (!betRacer || amt == null || !snapshot || !snapshot.odds[betRacer]) return;
     if (amt > MAX_BET) {
       setBetError(`Bets go up to ${MAX_BET.toLocaleString()}.`);
       return;
@@ -502,7 +504,7 @@ export function SpectatorView({ onLeave, initialPin = "" }) {
   const chosen = snapRacers.find((r) => r.id === betRacer);
   const chosenWinOdds = chosen && snapOdds[chosen.id] ? snapOdds[chosen.id] : 0;
   const chosenOdds = chosenWinOdds ? (betType === "win" ? chosenWinOdds : placeOddsFor(chosenWinOdds)) : 0;
-  const amtNum = parseFloat(betAmount);
+  const amtNum = parseStake(betAmount, Infinity) ?? 0;
   const canBet = !!chosen && chosenOdds > 0 && amtNum > 0;
   const money = (n) => n.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 

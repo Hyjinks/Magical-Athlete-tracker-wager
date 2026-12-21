@@ -347,3 +347,53 @@ test("setting a game aside keeps a copy and clears the game in progress", async 
   assert.equal(store.get(KEYS.sessionSetAside), '{"mode":"host","racers":[null]}');
   delete globalThis.window;
 });
+
+test("ending a race early: who places", () => {
+  const { earlyPodium } = app;
+  const r = (id, position) => ({ id, position });
+
+  // Nobody has left Start: no places at all (not roster order).
+  assert.deepEqual(earlyPodium([r("a", 0), r("b", 0), r("c", 0)], []), { order: [], tie: null });
+
+  // Furthest along takes 1st and 2nd; racers on Start never place.
+  assert.deepEqual(earlyPodium([r("a", 3), r("b", 9), r("c", 0)], []).order, ["b", "a"]);
+  assert.deepEqual(earlyPodium([r("a", 0), r("b", 4), r("c", 0)], []).order, ["b"]);
+
+  // Someone who crossed keeps 1st; 2nd comes from the rest.
+  assert.deepEqual(earlyPodium([r("a", 30), r("b", 12), r("c", 20)], ["a"]).order, ["a", "c"]);
+  // A crossed racer who's no longer in the race is dropped.
+  assert.deepEqual(earlyPodium([r("b", 12), r("c", 20)], ["gone"]).order, ["c", "b"]);
+
+  // Level for 2nd: the host decides.
+  const tie2 = earlyPodium([r("a", 30), r("b", 12), r("c", 12)], ["a"]);
+  assert.deepEqual(tie2, { order: ["a"], tie: { place: 2, position: 12, ids: ["b", "c"] } });
+  assert.deepEqual(earlyPodium([r("a", 30), r("b", 12), r("c", 12)], ["a"], ["c"]).order, ["a", "c"]);
+
+  // Level for 1st: decides gold vs silver, so it's asked too, then 2nd follows.
+  const tie1 = earlyPodium([r("a", 15), r("b", 15), r("c", 2)], []);
+  assert.equal(tie1.tie.place, 1);
+  assert.deepEqual(tie1.tie.ids, ["a", "b"]);
+  assert.deepEqual(earlyPodium([r("a", 15), r("b", 15), r("c", 2)], [], ["b"]), { order: ["b", "a"], tie: null });
+
+  // Three level for 1st: two picks in turn.
+  const three = [r("a", 8), r("b", 8), r("c", 8)];
+  assert.equal(earlyPodium(three, [], ["c"]).tie.place, 2);
+  assert.deepEqual(earlyPodium(three, [], ["c"]).tie.ids, ["a", "b"]);
+  assert.deepEqual(earlyPodium(three, [], ["c", "a"]).order, ["c", "a"]);
+
+  // A tie below the podium doesn't matter.
+  assert.deepEqual(earlyPodium([r("a", 20), r("b", 10), r("c", 5), r("d", 5)], []), { order: ["a", "b"], tie: null });
+});
+
+test("bet amounts typed into the forms", () => {
+  const { parseStake } = app;
+  assert.equal(parseStake("10", MAX_BET), 10);
+  assert.equal(parseStake(" 2.5 ", MAX_BET), 2.5);
+  assert.equal(parseStake(".5", MAX_BET), 0.5);
+  assert.equal(parseStake("3.", MAX_BET), 3);
+  assert.equal(parseStake("1.256", MAX_BET), 1.26); // rounded to cents
+  assert.equal(parseStake(String(MAX_BET), MAX_BET), MAX_BET);
+  for (const bad of ["", "  ", "0", "0.00", "-5", "12abc", "1e400", "1e3", "Infinity", "NaN", "abc", String(MAX_BET + 1), null, undefined]) {
+    assert.equal(parseStake(bad, MAX_BET), null, `rejects ${JSON.stringify(bad)}`);
+  }
+});

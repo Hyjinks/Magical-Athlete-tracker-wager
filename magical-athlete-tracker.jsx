@@ -1,9 +1,9 @@
 // The app's root component. Everything else lives in src/app/ (see CLAUDE.md, Layout).
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { prefersReducedMotion, readJoinParam, useWakeLock } from "./src/app/lib/device.js";
-import { betPayout } from "./src/app/lib/game.js";
+import { betPayout, earlyPodium, parseStake } from "./src/app/lib/game.js";
 import { DEFAULT_OWNED_SETS, PALETTE, RosterContext, normalizeOwnedSets, rosterFor, uid } from "./src/app/lib/racers.js";
-import { LATE_BET_GRACE_MS, SYNC_TROUBLE_MS, nameKey, spectatorBetProblem } from "./src/app/lib/spectator.js";
+import { LATE_BET_GRACE_MS, MAX_BET, SYNC_TROUBLE_MS, nameKey, spectatorBetProblem } from "./src/app/lib/spectator.js";
 import { THEMES, themeVars } from "./src/app/lib/themes.js";
 import { STANDARD_TRACK_LENGTH, emptyRacer } from "./src/app/lib/tracks.js";
 import { GameCompleteScreen } from "./src/app/screens/GameComplete.jsx";
@@ -48,7 +48,7 @@ import { TAB_BAR_SPACE, TabBar } from "./src/app/ui/layout.jsx";
 
 // Kept public from this file: tests/logic.test.mjs imports these from here.
 export { RACER_SETS, DEFAULT_OWNED_SETS, RACERS, normalizeOwnedSets, racerPool, uid } from "./src/app/lib/racers.js";
-export { placeOddsFor, betPayout } from "./src/app/lib/game.js";
+export { placeOddsFor, betPayout, earlyPodium, parseStake } from "./src/app/lib/game.js";
 export { betValue, nameKey, MAX_BET, spectatorBetProblem, LATE_BET_GRACE_MS } from "./src/app/lib/spectator.js";
 export { suggestRacers } from "./src/app/ui/RacerPicker.jsx";
 export { BACKUP_FORMAT, planRestore } from "./src/app/tabs/HistoryTab.jsx";
@@ -244,6 +244,16 @@ function MagicalAthlete() {
   const [savedThisRace, setSavedThisRace] = useState(false);
   const [savingResult, setSavingResult] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  // The last automatic save of this game on this phone failed.
+  const [sessionSaveFailed, setSessionSaveFailed] = useState(false);
+  // Bets placed on this phone on their way to shared storage, so spectators
+  // can't see them yet: { [betId]: { token, raceId, bet, failed } }. Failed ones
+  // are retried on each bet poll while that race's betting is open.
+  const unsentHostBetsRef = useRef({});
+  const [hostBetsUnsent, setHostBetsUnsent] = useState(false);
+  // Ending a race early with racers level on a deciding space: the host picks
+  // who takes the place. { place, position, ids, picks }
+  const [podiumTie, setPodiumTie] = useState(null);
   const [goldPoints, setGoldPoints] = useState("");
   const [silverPoints, setSilverPoints] = useState("");
   // Bronze chips (star spaces on the Wild Wilds track): bonus points earned
@@ -383,7 +393,25 @@ function MagicalAthlete() {
   // fail silently.
   const lastSnapshotRef = useRef("");
   const sessionWriteTimerRef = useRef(null);
-  const pendingSessionRef = useRef(null); // snapshot waiting for its debounced write
+  const pendingSessionRef = useRef(null); // snapshot waiting for its debounced write (or a retry)
+  const appMountedRef = useRef(false);
+  // A failed save is tried again every few seconds until it works or a newer
+  // snapshot replaces it, and the host is told meanwhile: a refresh would lose
+  // the race. While it waits it's "pending", so hiding the page retries it too.
+  const writeSession = useCallback((text) => {
+    pendingSessionRef.current = null;
+    saveSessionText(text).then(
+      () => setSessionSaveFailed(false),
+      () => {
+        if (!appMountedRef.current) return;
+        setSessionSaveFailed(true);
+        if (lastSnapshotRef.current !== text) return;
+        pendingSessionRef.current = text;
+        clearTimeout(sessionWriteTimerRef.current);
+        sessionWriteTimerRef.current = setTimeout(() => writeSession(text), 5000);
+      }
+    );
+  }, []);
   useEffect(() => {
     if (!hydratedRef.current || mode !== "host") return;
     const snapshot = {
@@ -424,22 +452,19 @@ function MagicalAthlete() {
     lastSnapshotRef.current = serialized;
     clearTimeout(sessionWriteTimerRef.current);
     pendingSessionRef.current = serialized;
-    sessionWriteTimerRef.current = setTimeout(() => {
-      pendingSessionRef.current = null;
-      saveSessionText(serialized).catch(() => {});
-    }, 700);
+    sessionWriteTimerRef.current = setTimeout(() => writeSession(serialized), 700);
   });
 
   // A phone can lock, switch apps or close the tab inside that 700ms. Save
   // the waiting snapshot straight away when the page is hidden, so the last
   // move or bet isn't lost (#6).
   useEffect(() => {
+    appMountedRef.current = true;
     const flush = () => {
       const text = pendingSessionRef.current;
       if (text == null) return;
-      pendingSessionRef.current = null;
       clearTimeout(sessionWriteTimerRef.current);
-      saveSessionText(text).catch(() => {});
+      writeSession(text);
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") flush();
@@ -449,9 +474,10 @@ function MagicalAthlete() {
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", flush);
+      appMountedRef.current = false;
       flush();
     };
-  }, []);
+  }, [writeSession]);
 
   // load saved roster once on ready — only when no session snapshot is
   // being restored (the snapshot's racers are authoritative).
@@ -568,6 +594,42 @@ function MagicalAthlete() {
     if (betRacer === id) setBetRacer("");
   };
 
+  const updateHostBetsUnsent = () =>
+    setHostBetsUnsent(Object.values(unsentHostBetsRef.current).some((u) => u.failed));
+
+  const forgetUnsentBet = (id) => {
+    delete unsentHostBetsRef.current[id];
+    updateHostBetsUnsent();
+  };
+
+  // Shares a bet placed on this phone. The race it belongs to is kept with it,
+  // so a retry can never land in a later race.
+  const sendHostBet = (entry) => {
+    const { token, raceId: betRaceId, bet } = entry;
+    entry.failed = false;
+    unsentHostBetsRef.current[bet.id] = entry;
+    setShared(betKey(token, betRaceId, bet.id), JSON.stringify(bet)).then(
+      () => forgetUnsentBet(bet.id),
+      () => {
+        // Removed while it was being sent: nothing left to retry.
+        if (unsentHostBetsRef.current[bet.id] !== entry) return;
+        entry.failed = true;
+        updateHostBetsUnsent();
+      }
+    );
+  };
+
+  // Shared storage takes bets only while that race's betting is open, so
+  // retries stop once it starts (the bet still counts here), and bets from
+  // another race or session are dropped.
+  const retryHostBetsRef = useRef(null);
+  retryHostBetsRef.current = () => {
+    Object.values(unsentHostBetsRef.current).forEach((entry) => {
+      if (entry.token !== sessionToken || entry.raceId !== raceId) forgetUnsentBet(entry.bet.id);
+      else if (entry.failed && status === "setup") sendHostBet(entry);
+    });
+  };
+
   const addBettor = () => {
     const name = newBettorName.trim();
     if (!name) return;
@@ -588,6 +650,7 @@ function MagicalAthlete() {
       setBets(bets.filter((b) => b.bettorName !== removed.name));
       if (specEnabled && sessionToken) {
         theirBets.forEach((b) => {
+          forgetUnsentBet(b.id);
           deleteShared(betKey(sessionToken, raceId, b.id)).catch(() => {});
         });
       }
@@ -596,17 +659,17 @@ function MagicalAthlete() {
   };
 
   const placeBet = () => {
-    const amt = parseFloat(betAmount);
-    if (!betBettor || !betRacer || !amt || amt <= 0 || !odds[betRacer]) return;
+    // Same limits as a spectator's bet: a real, positive number up to MAX_BET.
+    const amt = parseStake(betAmount, MAX_BET);
+    if (!betBettor || !betRacer || amt == null || !odds[betRacer]) return;
     const bet = { id: uid(), bettorName: betBettor, racerId: betRacer, amount: amt, betType };
     setBets([...bets, bet]);
     setBetAmount("");
-    if (specEnabled && sessionToken) {
-      setShared(betKey(sessionToken, raceId, bet.id), JSON.stringify(bet)).catch(() => {});
-    }
+    if (specEnabled && sessionToken) sendHostBet({ token: sessionToken, raceId, bet, failed: false });
   };
 
   const removeBet = (id) => {
+    forgetUnsentBet(id);
     setBets(bets.filter((b) => b.id !== id));
     if (specEnabled && sessionToken) {
       deleteShared(betKey(sessionToken, raceId, id)).catch(() => {});
@@ -662,17 +725,19 @@ function MagicalAthlete() {
   };
 
 
-  const endRaceNow = () => {
+  // Ending a race early (see earlyPodium in lib/game.js for the rules).
+  // Racers who crossed keep their places; open places go to whoever is
+  // furthest along, never to racers still on Start, and a tie on a deciding
+  // space is the host's call, not the roster order's. `picks` are the host's
+  // answers so far.
+  const endRaceNow = (picks = []) => {
+    const { order: finalOrder, tie } = earlyPodium(validRacers, finishOrder, picks);
+    if (tie) {
+      setPodiumTie({ ...tie, picks });
+      return;
+    }
+    setPodiumTie(null);
     setPendingEffect(null);
-    // Racers who genuinely crossed keep their places; any remaining podium
-    // slot is filled by whoever is furthest along, so ending a race early
-    // still awards 2nd place (and its silver chip).
-    const crossed = finishOrder.filter((id) => validRacers.some((r) => r.id === id));
-    const rest = [...validRacers]
-      .filter((r) => !crossed.includes(r.id))
-      .sort((a, b) => b.position - a.position)
-      .map((r) => r.id);
-    const finalOrder = [...crossed, ...rest].slice(0, 2);
     setFinishOrder(finalOrder);
     // Mark the podium as finished so the Track tab shows 1st/2nd badges.
     setRacers((prev) =>
@@ -680,6 +745,29 @@ function MagicalAthlete() {
     );
     setStatus("finished");
     setTab("betting");
+  };
+
+  // The tie question is about the board as it was: any move, Undo or change
+  // of status while it's open makes it stale, so it closes.
+  useEffect(() => {
+    setPodiumTie(null);
+  }, [racers, status]);
+
+  // Call the race off: nobody places, no chips, bets aren't settled. Back to
+  // setup with the same racers, race number and bets (betting reopens), as if
+  // the race hadn't started.
+  const cancelRace = () => {
+    setPodiumTie(null);
+    setPendingEffect(null);
+    setRacers((prev) => prev.map((r) => ({ ...r, position: 0, finished: false, place: null, tripped: false })));
+    setFinishOrder([]);
+    setTurnLog([]);
+    setMoveHistory([]);
+    setActiveRacerId(null);
+    setTurnHasMoved(false);
+    setBronzePoints({});
+    setStatus("setup");
+    setTab("setup");
   };
 
   // Suggested next turn order: worst board position from the race that just
@@ -978,6 +1066,7 @@ function MagicalAthlete() {
     const poll = async () => {
       const resend = resendSnapshotRef.current;
       if (resend && resend.token === sessionToken) sendSnapshot(resend.token, resend.json);
+      retryHostBetsRef.current();
       try {
         const listRes = await listShared(betsPrefix(sessionToken, raceId));
         if (listRes && !listRes.stale) syncOkAtRef.current = Date.now();
@@ -1526,6 +1615,27 @@ function MagicalAthlete() {
               </div>
             )}
 
+            {sessionSaveFailed && (
+              <div
+                role="alert"
+                className="mb-3 px-3 py-2 rounded-lg text-sm font-semibold"
+                style={{ background: "var(--red)", color: "var(--paper2)", border: "2px solid var(--ink)" }}
+              >
+                This phone couldn't save the game just now. Don't refresh or close the app until this goes —
+                it'll keep trying.
+              </div>
+            )}
+
+            {specEnabled && hostBetsUnsent && status === "setup" && !syncTrouble && (
+              <div
+                role="status"
+                className="mb-3 px-3 py-2 rounded-lg text-sm font-semibold"
+                style={{ background: "var(--yellow)", color: "var(--ink)", border: "2px solid var(--ink)" }}
+              >
+                A bet placed on this phone hasn't reached spectators yet. It counts here, and it'll keep trying.
+              </div>
+            )}
+
             {status === "racing" && pendingEffect && racers.some((r) => r.id === pendingEffect.racerId) && (
               <SpaceEffectPrompt
                 key={pendingEffect.id}
@@ -1638,7 +1748,11 @@ function MagicalAthlete() {
                 moveRacer={moveRacer}
                 setPositionDirect={setPositionDirect}
                 turnLog={turnLog}
-                endRaceNow={endRaceNow}
+                endRaceNow={() => endRaceNow()}
+                cancelRace={cancelRace}
+                podiumTie={podiumTie}
+                pickPodium={(id) => podiumTie && endRaceNow([...podiumTie.picks, id])}
+                clearPodiumTie={() => setPodiumTie(null)}
                 finishOrder={finishOrder}
                 resetRace={resetRace}
                 savedThisRace={savedThisRace}

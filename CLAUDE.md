@@ -253,3 +253,12 @@ archive/                      old versions, reference only (not built or linted)
   hook (Dec 2026), so expansion rules (eliminated racers, cancelled races) belong
   there. `App()` is ~1,600 lines and still owns race setup/reset, scoring,
   betting and the spectator snapshot.
+- Ending a race early (Dec 2026): `earlyPodium` in `lib/game.js` decides places —
+  crossed racers keep theirs, racers still on Start never place, and a tie on a
+  deciding space is the host's pick (Track tab picker), never roster order.
+  With nobody moved there's no End race, only "Call off this race", which goes
+  back to setup with no result (same race number, bets kept, betting reopens).
+- The host sees a red warning if this phone can't save the game (`writeSession`,
+  retried every 5s), and a yellow one if a bet placed on the host phone hasn't
+  reached shared storage (retried on each bet poll, only while that race's
+  betting is open — the rules refuse bets after that).
